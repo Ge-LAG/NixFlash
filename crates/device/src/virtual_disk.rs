@@ -259,7 +259,18 @@ pub fn flash_virtual(
     image_path: &Path,
     cancel: &AtomicBool,
 ) -> Result<CopyReport, DeviceError> {
-    flash_with_hook(plan, token, inventory, image_path, cancel, &mut NoHook)
+    flash_virtual_with_hook(plan, token, inventory, image_path, cancel, &mut NoHook)
+}
+
+pub fn flash_virtual_with_hook(
+    plan: &WritePlan,
+    token: &str,
+    inventory: &Inventory,
+    image_path: &Path,
+    cancel: &AtomicBool,
+    hook: &mut dyn CopyHook,
+) -> Result<CopyReport, DeviceError> {
+    flash_with_hook(plan, token, inventory, image_path, cancel, hook)
 }
 
 #[cfg(test)]
