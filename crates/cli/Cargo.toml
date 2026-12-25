@@ -1,0 +1,18 @@
+[package]
+name = "nixflash-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "nixflash"
+path = "src/main.rs"
+
+[dependencies]
+nixflash-core.workspace = true
+nixflash-device.workspace = true
+nixflash-installer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+clap.workspace = true

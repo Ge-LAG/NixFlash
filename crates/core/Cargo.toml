@@ -1,0 +1,15 @@
+[package]
+name = "nixflash-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tempfile.workspace = true
+toml.workspace = true
+zstd.workspace = true
