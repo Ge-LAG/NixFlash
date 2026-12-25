@@ -38,6 +38,7 @@ export interface Inventory {
   generation: number;
   devices: Device[];
   eligibility: Eligibility[];
+  aliases?: Record<string, string>;
 }
 
 export interface WritePlan {
@@ -70,17 +71,25 @@ export interface InstallReport {
   bytes_written: number;
   read_back: boolean;
   reboot_observed: boolean;
+  simulation: boolean;
+}
+
+export interface ExportLocation {
+  image_path: string;
+  manifest_path: string;
 }
 
 export interface NixFlashService {
+  readonly mode: 'demo' | 'tauri';
   inspectProject(path: string): Promise<ProjectSnapshot>;
-  listProfiles(path: string, consent: boolean): Promise<Profile[]>;
-  buildAndExport(path: string, profileId: string, consent: boolean): Promise<ImageManifest>;
+  listProfiles(path: string, consent: boolean, revision: string, lockSha256: string): Promise<Profile[]>;
+  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, synthetic: boolean): Promise<ImageManifest>;
+  exportLocation(manifest: ImageManifest): Promise<ExportLocation>;
   listDevices(): Promise<Inventory>;
   createWritePlan(deviceId: string, manifest: ImageManifest): Promise<WritePlan>;
   confirmPlan(plan: WritePlan, phrase: string): Promise<WritePlan>;
   flashVirtual(plan: WritePlan, phrase: string): Promise<CopyReport>;
   createOfflineBundle(manifest: ImageManifest): Promise<OfflineBundle>;
-  installVirtual(bundle: OfflineBundle, targetId: string, bootId: string, phrase: string): Promise<InstallReport>;
+  installVirtual(bundle: OfflineBundle, targetId: string, bootId: string, flashPhrase: string, installPhrase: string, plan: WritePlan): Promise<InstallReport>;
   diagnostic(): DiagnosticReport;
 }

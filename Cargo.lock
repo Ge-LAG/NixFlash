@@ -1926,13 +1926,16 @@ dependencies = [
 name = "nixflash-desktop"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "nixflash-core",
  "nixflash-device",
  "nixflash-installer",
  "serde",
- "serde_json",
+ "sha2 0.10.9",
  "tauri",
+ "tauri-build",
  "tempfile",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

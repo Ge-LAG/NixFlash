@@ -1,3 +1,42 @@
+#[cfg(feature = "desktop")]
+mod commands;
+mod engine;
+
+pub use engine::{
+    DeviceInventory, Engine, EngineError, EngineResult, ExportLocation, InstallCommand,
+};
+
+#[cfg(feature = "desktop")]
 pub fn run() {
-    println!("NixFlash Desktop — initialisation du MVP");
+    use tauri::Manager;
+
+    tauri::Builder::default()
+        .setup(|app| {
+            let root = app.path().app_data_dir()?;
+            let engine = Engine::new(root)?;
+            app.manage(engine);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::inspect_project,
+            commands::list_profiles,
+            commands::build_and_export,
+            commands::list_devices,
+            commands::create_write_plan,
+            commands::confirm_plan,
+            commands::flash_virtual,
+            commands::create_offline_bundle,
+            commands::install_virtual,
+            commands::export_location,
+            commands::verify_stored,
+        ])
+        .run(tauri::generate_context!())
+        .expect("erreur pendant l’exécution de NixFlash Desktop");
+}
+
+#[cfg(not(feature = "desktop"))]
+pub fn run() {
+    eprintln!(
+        "NixFlash Desktop nécessite la feature Rust `desktop` et les bibliothèques système Tauri."
+    );
 }
