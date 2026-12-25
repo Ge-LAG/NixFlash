@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rust format
+        run: cargo fmt --all -- --check
+      - name: Rust lints
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Frontend typecheck
+        run: npm run check
+      - name: Frontend tests
+        run: npm test -- --reporter=dot
+      - name: Frontend build
+        run: npm run build
+      - name: Public plan
+        run: python scripts/verifier_plan.py
+      - name: Python tests
+        run: python -m unittest discover -s tests -v
+      - name: Diff hygiene
+        run: git diff --check

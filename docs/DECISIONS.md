@@ -13,3 +13,7 @@ Aucune écriture sur un support physique, aucun processus desktop élevé, aucun
 Trois agents logiques spécialisés au maximum travaillent en parallèle sur des chemins disjoints. L’environnement ne fournit pas de vrais sous-agents : le parallélisme utilise des appels d’outils groupés, suivis d’une contre-vérification adverse et de tests réellement exécutés.
 
 Method_dev 9.1.0 est référencé par le dépôt, mais son moteur privé n’est pas installé localement. Les fichiers publics de suivi ne sont pas réécrits à la main ; ce document conserve les arbitrages en attendant le rattachement du kit privé.
+
+## Preuves de la première passe
+
+Les résultats exécutés et les limites du MVP virtuel sont consignés dans [MVP.md](MVP.md). Ils ne modifient pas les statuts du plan sans l’outil officiel.
