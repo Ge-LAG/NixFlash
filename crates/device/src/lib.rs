@@ -11,5 +11,6 @@ pub use plan::{
 };
 pub use types::*;
 pub use virtual_disk::{
-    flash_virtual, inspect_virtual, CopyHook, NoHook, VirtualDisk, HEADER_SIZE,
+    flash_virtual, flash_virtual_with_hook, inspect_virtual, CopyHook, NoHook, VirtualDisk,
+    HEADER_SIZE,
 };
