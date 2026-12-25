@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "checkout": "clean",
+  "setup": [],
+  "checks": [
+    {
+      "name": "coherence-du-plan",
+      "kind": "lint",
+      "command": "python scripts/verifier_plan.py",
+      "timeout_s": 60
+    },
+    {
+      "name": "tests-du-suivi",
+      "kind": "unit",
+      "command": "python -m unittest discover -s tests -v",
+      "timeout_s": 60
+    }
+  ],
+  "policy": {
+    "low": [
+      "lint"
+    ],
+    "normal": [
+      "lint",
+      "unit",
+      "integration"
+    ],
+    "high": [
+      "lint",
+      "unit",
+      "integration",
+      "journey"
+    ]
+  }
+}

@@ -1,42 +1,47 @@
-# Feuille de route de NixFlash
+# Plan de développement de NixFlash
 
-Le premier parcours vise une microSD pour Raspberry Pi 5 préparée depuis Linux. Le deuxième vise une clé USB capable d’installer NixOS sur un PC UEFI sans connexion réseau. Les versions ci-dessous sont des objectifs de développement. Aucune date de sortie n’est fixée.
+**Décision de séquencement proposée** — prouver que l’image est la bonne avant d’ouvrir un support. Le premier cas réel vise un Raspberry Pi 5 depuis un poste Linux. Le parcours d’installation sur PC réutilise la préparation du média et ajoute une seconde décision d’effacement sur la machine cible.
 
-## Faisabilité
+[Vision](Vision.md) · [Détail des travaux](docs/TRAVAUX.md) · [Scénarios d’essai](docs/VALIDATION.md)
 
-- Construire depuis un exemple public verrouillé deux images ARM64, l’une avec écran tactile SPI, l’autre avec HDMI seul. Mesurer la durée et les besoins en espace sur un constructeur natif et sous émulation.
-- Faire tester une maquette où l’utilisateur choisit entre démarrer sur le support et installer sur un autre disque. Vérifier qu’il sait quel support sera effacé.
-- Inventorier les disques à exclure, y compris les périphériques sous-jacents aux volumes chiffrés ou aux ensembles RAID.
-- Déterminer ce qui peut être affiché sans exécuter le projet Nix et préciser quand la construction nécessite un accès au réseau.
+Les numéros de version désignent des objectifs. Aucun jalon n’est livré et aucune date de sortie n’est engagée. Les critères de passage s’appliquent séparément à chaque architecture et à chaque profil testé.
 
-## 0.1 · Exporter une image
+| Jalon | Ce qu’on peut montrer à la fin | Condition de passage |
+| --- | --- | --- |
+| [M0 · Faisabilité](docs/TRAVAUX.md#m0) | Deux sorties Nix publiques, une maquette, un inventaire des risques | La construction ARM64 est documentée et les blocages sont reproductibles. Les essais suivants exigent au moins une image construite. |
+| [M1 · 0.1 · Export](docs/TRAVAUX.md#m1) | Sélection d’un profil, image brute, manifeste et rapport expurgé | Un autre testeur exporte sans lecteur, vérifie le fichier et reproduit une erreur sans altérer la source. |
+| [M2 · 0.2 · Simulation](docs/TRAVAUX.md#m2) | Inventaire en lecture seule et copie sur support fictif | Tous les cas de refus prévus bloquent l’écriture. Une altération d’un octet est détectée. |
+| [M3 · 0.3 · Carte microSD](docs/TRAVAUX.md#m3) | Écriture vérifiée, premier accès et démarrage sur Pi 5 | La revue indépendante précède l’essai sur carte dédiée. Les résultats écran, tactile et redémarrage sont publiés séparément. |
+| [M4 · 0.4 · Clé d’installation](docs/TRAVAUX.md#m4) | Installation UEFI x86_64 sans réseau depuis une clé virtuelle | Deux machines virtuelles vierges redémarrent sans la clé, leur disque témoin reste identique. Le PC physique reste à qualifier. |
+| [M5 · Candidat Linux](docs/TRAVAUX.md#m5) | Paquet de test, guide de reprise, liste des compatibilités effectivement mesurées | Une installation vierge reproduit le diagnostic. La licence, le périmètre et la publication font l’objet d’une décision explicite. |
 
-Le sélecteur ouvre un dossier Git local avec `flake.nix`, un verrou et une cible d’image explicite. Après accord, l’application distingue architecture de construction et architecture de destination, puis conserve l’image brute avec son manifeste.
+## Première itération
 
-**Essai attendu** — exporter sans lecteur connecté, comparer les octets et reproduire une panne d’espace disque sans altérer un fichier existant. Le diagnostic partageable doit rester exempt d’identifiants personnels.
+Quatre travaux peuvent démarrer en parallèle, sans accès à un disque physique.
 
-## 0.2 · Simuler l’écriture
+1. **Construire les images témoins.** Partir d’un exemple public minimal, verrouillé, avec un profil Pi 5 tactile et un profil HDMI seul. Donner les commandes, les versions, les sorties et les écarts entre constructeur natif et émulation. Ne dépendre d’aucun dépôt personnel.
+2. **Tracer les cas de refus.** Dessiner le chemin entre le fichier source et ses disques physiques. Produire des inventaires fictifs de machines avec RAID, volumes chiffrés et deux lecteurs similaires.
+3. **Faire essayer le choix du support.** Présenter deux intentions distinctes, « utiliser cette carte dans la machine » et « installer sur un autre disque ». Relever sur quelle destination les testeurs pensent que leurs données seront effacées.
+4. **Délimiter la confiance.** Lister ce que le logiciel peut déduire avant toute évaluation Nix, quels accès sont nécessaires ensuite et quels éléments doivent être exclus des rapports.
 
-Présenter les supports en lecture seule et expliquer les refus. Tester le moteur de copie sur des fichiers bornés puis des disques virtuels jetables. Une réinsertion, un montage ou une substitution doit annuler la confirmation.
+La maquette et l’étude de confiance débloquent le premier sélecteur. L’inventaire et les essais de construction alimentent ensuite deux branches indépendantes du développement. La [carte des travaux](docs/TRAVAUX.md) contient les dépendances exactes.
 
-**Essai attendu** — aucun octet écrit sur une cible refusée. Une erreur de synchronisation ou la modification d’un seul octet est détectée. Un volume témoin garde son contenu.
+## Choix proposés pour le premier périmètre
 
-## 0.3 · Préparer la microSD
+| Choix | Pourquoi commencer ainsi | Ce qui ferait revoir le choix |
+| --- | --- | --- |
+| Linux, interface de bureau et commande locale | Tester le même diagnostic en usage interactif et en automatisation | Le prototype exige des droits administrateur pour la fenêtre ou rend les refus difficiles à comprendre. |
+| Projet Git local propre avec `flake.lock` et cible d’image explicite | Identifier la source exacte et préserver le verrou | Une configuration classique peut être importée dans une copie isolée avec des choix explicites et réversibles. |
+| Raspberry Pi 5 ARM64 puis PC UEFI x86_64 | Vérifier indépendamment démarrage direct et installation sur disque | Les pilotes ou le démarrage échouent sur une variante. Limiter alors la compatibilité au profil démontré. |
+| Disque entier dédié pour la première installation | Éviter la complexité d’un partitionnement partagé | Une procédure distincte de conservation des données est testée et approuvée. |
 
-Tester l’accès exclusif via UDisks2 sur un périphérique USB virtuel. Synchroniser puis relire l’intégralité de la plage copiée. Pour un profil reconnu, préparer le premier accès séparément. Passer au matériel uniquement après les essais de refus et d’interruption.
+## À reporter après les parcours locaux
 
-**Essai attendu** — démarrer sur une microSD dédiée, ouvrir une session et vérifier la persistance du bureau et du tactile avec et sans HDMI. Consigner séparément les résultats des deux profils.
+- Import distant public ou privé avec accès temporaire, sans inscription d’identifiant dans le projet.
+- Conversion assistée d’une configuration NixOS classique et inspection des dépendances matérielles.
+- Disques chiffrés, récupération, installation à côté d’un autre système et déploiement distant.
+- Hôte Windows avec constructeur Linux, puis autres architectures après étude des droits et des pilotes.
 
-## 0.4 · Installer un PC hors ligne
+## Ce qui constitue une livraison
 
-Construire un média USB contenant l’installateur et le système final préconstruit. Choisir sur le PC un disque entier dédié et vérifier sa disponibilité avant de demander une nouvelle confirmation.
-
-**Essai attendu** — deux machines virtuelles x86_64 vierges, sans réseau, démarrent sur leur disque final après retrait de la clé. La clé et le disque témoin restent intacts. La qualification d’un PC physique demande un essai supplémentaire.
-
-## Distribution Linux
-
-Préparer un paquet de test, son empreinte, une procédure de récupération et un tableau des matériels essayés. Vérifier le diagnostic sur une installation Linux vierge. Le premier périmètre laisse de côté le partitionnement partagé, le chiffrement à l’installation et la conversion automatique de configurations existantes.
-
-L’import de dépôts distants, une interface Windows avec constructeur Linux et le déploiement à distance feront l’objet d’études séparées.
-
-[Choix techniques](docs/ARCHITECTURE.md) · [Matrice des essais](docs/VALIDATION.md)
+La révision évaluée doit être celle qui a passé les contrôles. Une modification du comportement demande une revue et un essai indépendants. Toute régression d’un test doit être expliquée. Les critères d’un jalon non observés restent signalés comme inconnus. La mise en ligne d’une version est une opération séparée.

@@ -1,3 +1,11 @@
+# État NixFlash autorisé dans Git. L’outillage de maintenance est local.
+/.method/*
+!/.method/project.json
+!/.method/map.json
+!/.method/gates.json
+!/.method/reuse.json
+!/.method/deliveries.json
+
 # Images, données locales, secrets et rapports bruts
 /result
 /result-*

@@ -1,0 +1,685 @@
+{
+  "schema_version": 1,
+  "next": 27,
+  "tickets": [
+    {
+      "id": "T-001",
+      "title": "Construire deux images de référence à partir d’un exemple public",
+      "type": "research",
+      "for": "agent",
+      "status": "open",
+      "detail": "Établir la commande minimale sur un hôte Linux et relever les versions réellement essayées.",
+      "criteria": [
+        "A1 Un exemple ARM64 verrouillé expose une cible avec TFT et une cible HDMI de secours, sans identifiant personnel.",
+        "A2 Pour chaque cible, une exécution reproductible note le résultat, la taille et la durée ou le premier blocage, sans support connecté."
+      ],
+      "serves": [
+        "R1",
+        "R2",
+        "P1",
+        "P2"
+      ],
+      "blocked_by": [],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-002",
+      "title": "Inventorier les chemins qui peuvent mener au mauvais disque",
+      "type": "research",
+      "for": "agent",
+      "status": "open",
+      "detail": "Dessiner les liens entre volume, partition, conteneur chiffré, RAID et disque physique.",
+      "criteria": [
+        "A1 Une liste de cas couvre la racine, le magasin Nix, le projet, le fichier source, les volumes actifs, deux lecteurs identiques et la réinsertion.",
+        "A2 Chaque cas désigne le motif exact de refus et le moyen de vérifier que rien n’a été écrit."
+      ],
+      "serves": [
+        "R3",
+        "P3"
+      ],
+      "blocked_by": [],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-003",
+      "title": "Faire choisir entre carte prête à démarrer et clé d’installation",
+      "type": "prototype",
+      "for": "agent",
+      "status": "open",
+      "detail": "Faire essayer une maquette sans accès aux disques en français et en anglais.",
+      "criteria": [
+        "A1 Les participants identifient le système cible et le support à effacer dans les deux parcours.",
+        "A2 Un essai au clavier montre une sortie sans écriture sur chaque écran, avec des alertes qui se comprennent sans couleur."
+      ],
+      "serves": [
+        "R1",
+        "R3",
+        "P1",
+        "P3",
+        "P6"
+      ],
+      "blocked_by": [],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-004",
+      "title": "Mesurer ce qu’un projet Nix local peut déclencher",
+      "type": "research",
+      "for": "agent",
+      "status": "open",
+      "detail": "Distinguer lecture de fichiers, évaluation, téléchargement, construction et exécution de code fourni.",
+      "criteria": [
+        "A1 Un projet de test montre qu’ouvrir le sélecteur ne lance aucune commande Nix.",
+        "A2 La note liste les interactions réseau et les choix de confiance avant le premier appel à Nix, y compris les configurations additionnelles proposées par le projet."
+      ],
+      "serves": [
+        "R1",
+        "R7",
+        "P1",
+        "P7"
+      ],
+      "blocked_by": [],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-005",
+      "title": "Ouvrir un projet local sans l’exécuter",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Livrer une première fenêtre et une commande de diagnostic qui reconnaissent le dossier choisi.",
+      "criteria": [
+        "A1 La fenêtre identifie flake.nix, flake.lock et la révision locale ou signale les fichiers manquants.",
+        "A2 Une annulation, un chemin avec espaces et un dossier incomplet ne déclenchent aucune évaluation."
+      ],
+      "serves": [
+        "R1",
+        "P1"
+      ],
+      "blocked_by": [
+        "T-003",
+        "T-004"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "normal",
+      "kind": "feature"
+    },
+    {
+      "id": "T-006",
+      "title": "Lister les profils compatibles après accord explicite",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Proposer uniquement des sorties d’image prises en charge pour une source de confiance.",
+      "criteria": [
+        "A1 La personne distingue ARM64 et x86_64 ainsi que TFT et HDMI sans faire défiler les autres paquets.",
+        "A2 Une sortie inconnue, un verrou à modifier, une révision changée ou un constructeur indisponible bloquent le lancement avec une explication."
+      ],
+      "serves": [
+        "R1",
+        "P1"
+      ],
+      "blocked_by": [
+        "T-001",
+        "T-005"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-007",
+      "title": "Construire une cible dans un espace de travail privé",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Démarrer un calcul sans privilèges depuis la fenêtre et la ligne de commande.",
+      "criteria": [
+        "A1 La construction ne change ni les sources ni le verrou et garde sa sortie disponible jusqu’à la fin de l’export.",
+        "A2 Une annulation ou un manque de place empêche toute annonce de fichier prêt. Le programme peut relancer une nouvelle tâche."
+      ],
+      "serves": [
+        "R2",
+        "P2"
+      ],
+      "blocked_by": [
+        "T-006"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-008",
+      "title": "Exporter une image brute et son manifeste vérifiable",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Traiter une sortie .img ou .img.zst. Produire un fichier complet avant toute ouverture d’un périphérique.",
+      "criteria": [
+        "A1 L’empreinte indépendante et la longueur correspondent aux octets décompressés. Le manifeste désigne correctement la cible et la révision.",
+        "A2 Un flux tronqué, une sortie ambiguë ou un fichier de destination existant ne produisent aucun écrasement silencieux."
+      ],
+      "serves": [
+        "R2",
+        "P2"
+      ],
+      "blocked_by": [
+        "T-007"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-009",
+      "title": "Prévisualiser un diagnostic que l’on peut partager",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Créer un rapport local par liste de champs admis. Le texte brut des outils reste hors du rapport.",
+      "criteria": [
+        "A1 Le test injecte de faux identifiants, adresses privées, chemins personnels et numéros de série. Aucun ne figure dans l’export.",
+        "A2 Le rapport indique la phase, le code d’échec et une action utile. Aucun envoi réseau ne se produit."
+      ],
+      "serves": [
+        "R7",
+        "P7"
+      ],
+      "blocked_by": [
+        "T-005"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-010",
+      "title": "Rejouer le parcours d’export sans lecteur connecté",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Faire exécuter le parcours complet par une personne ou un testeur indépendant sur Linux.",
+      "criteria": [
+        "A1 Le scénario automatisé construit une petite image témoin et contrôle son manifeste sur une copie propre.",
+        "A2 Un second essai avec erreur provoquée identifie une action de reprise, sans accès aux périphériques."
+      ],
+      "serves": [
+        "R1",
+        "R2",
+        "R7",
+        "P1",
+        "P2",
+        "P7"
+      ],
+      "blocked_by": [
+        "T-008",
+        "T-009"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "normal",
+      "kind": "feature"
+    },
+    {
+      "id": "T-011",
+      "title": "Expliquer pourquoi chaque support est éligible ou protégé",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Afficher un inventaire Linux en lecture seule et la décision sur chaque disque entier.",
+      "criteria": [
+        "A1 Les disques hôtes et leurs dépendances, les supports actifs, internes, ambigus ou en lecture seule restent indisponibles.",
+        "A2 La simulation et l’interface expliquent la même raison pour chaque cas de la matrice."
+      ],
+      "serves": [
+        "R3",
+        "P3"
+      ],
+      "blocked_by": [
+        "T-002",
+        "T-005"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-012",
+      "title": "Simuler un plan d’écriture lié à une destination précise",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Comparer la capacité aux octets décompressés et lier l’image vérifiée à une seule sélection.",
+      "criteria": [
+        "A1 Les tests distinguent deux lecteurs de même taille et refusent un support trop petit ou une image modifiée.",
+        "A2 Aucun support n’est sélectionné par défaut et la simulation ne demande aucun droit d’écriture."
+      ],
+      "serves": [
+        "R2",
+        "R3",
+        "P2",
+        "P3"
+      ],
+      "blocked_by": [
+        "T-008",
+        "T-011"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-013",
+      "title": "Invalider la confirmation quand le support change",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Lier une confirmation unique au plan, à la connexion physique et au contenu de l’image.",
+      "criteria": [
+        "A1 Un échange de carte, le retour du même chemin système, un nouveau montage ou une variation de taille invalident la confirmation.",
+        "A2 Chaque tentative refusée se termine sans écriture. Une nouvelle sélection et un nouvel accord sont nécessaires."
+      ],
+      "serves": [
+        "R3",
+        "P3"
+      ],
+      "blocked_by": [
+        "T-012"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-014",
+      "title": "Copier et relire dans un fichier de test isolé",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Faire passer le moteur de copie à travers un support factice borné de taille connue.",
+      "criteria": [
+        "A1 Les lectures et écritures partielles, l’erreur de synchronisation, le retrait simulé et l’annulation sont distingués.",
+        "A2 Un seul octet altéré fait échouer la relecture. Le témoin situé après la plage utile demeure intact."
+      ],
+      "serves": [
+        "R4",
+        "P4"
+      ],
+      "blocked_by": [
+        "T-008"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-015",
+      "title": "Répéter le parcours complet dans une machine jetable",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Tester le parcours sans aucun disque physique attaché à l’environnement d’essai.",
+      "criteria": [
+        "A1 L’image correcte, la corruption, l’annulation avant et après le premier octet ainsi que le remplacement de cible sont rejoués.",
+        "A2 Sur chaque scénario, le disque témoin reste identique et seul un succès relu peut être annoncé."
+      ],
+      "serves": [
+        "R3",
+        "R4",
+        "P3",
+        "P4"
+      ],
+      "blocked_by": [
+        "T-010",
+        "T-013",
+        "T-014"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-016",
+      "title": "Ouvrir une cible exclusive avec autorisation système",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Tester le chemin UDisks2 dans une machine virtuelle isolée, interface sans droits administrateur.",
+      "criteria": [
+        "A1 L’autorisation refusée, un verrou concurrent et une identité différente après ouverture interdisent toute écriture.",
+        "A2 Le descripteur est fermé à chaque sortie. Aucun chemin arbitraire ni commande générique ne peut être transmis avec des privilèges."
+      ],
+      "serves": [
+        "R3",
+        "P3"
+      ],
+      "blocked_by": [
+        "T-015"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-017",
+      "title": "Écrire et vérifier un support USB virtuel de bout en bout",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Câbler le moteur à la cible exclusive, synchroniser puis relire la plage écrite avant personnalisation.",
+      "criteria": [
+        "A1 Une trace expurgée distingue validation, écriture, synchronisation, vérification et retrait sûr.",
+        "A2 Le programme ne rouvre jamais la cible par son seul nom après une erreur. La relecture détecte une altération contrôlée."
+      ],
+      "serves": [
+        "R3",
+        "R4",
+        "P3",
+        "P4"
+      ],
+      "blocked_by": [
+        "T-016"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-018",
+      "title": "Préparer le premier accès hors du magasin Nix",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Définir un profil d’initialisation explicitement pris en charge après relecture de l’image.",
+      "criteria": [
+        "A1 Un support de test fraîchement créé permet une première connexion sans mot de passe commun. Aucun secret ne transite par Git, le magasin Nix, les arguments ou le rapport.",
+        "A2 Un montage inattendu, un chemin symbolique ou une personnalisation interrompue bloquent le statut prêt. Les profils non gérés donnent une instruction manuelle claire."
+      ],
+      "serves": [
+        "R5",
+        "R7",
+        "P5",
+        "P7"
+      ],
+      "blocked_by": [
+        "T-017"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-019",
+      "title": "Faire relire le parcours destructif avant tout essai matériel",
+      "type": "task",
+      "for": "agent",
+      "status": "open",
+      "detail": "Confier la revue de conception et une contre-épreuve indépendante à des personnes qui n’ont pas écrit le moteur.",
+      "criteria": [
+        "A1 Les cas de substitution et de supports actifs sont rejoués en machine jetable avec preuve de non-écriture.",
+        "A2 Les anomalies critiques ou élevées sont traitées et revérifiées avant de proposer un essai sur carte."
+      ],
+      "serves": [
+        "R3",
+        "R4",
+        "R7",
+        "P3",
+        "P4",
+        "P7"
+      ],
+      "blocked_by": [
+        "T-018"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-020",
+      "title": "Qualifier la carte sur Raspberry Pi 5 avec et sans HDMI",
+      "type": "task",
+      "for": "agent",
+      "status": "open",
+      "detail": "Utiliser exclusivement une carte de test identifiée et autorisée par la personne présente. Préserver la carte d’origine.",
+      "criteria": [
+        "A1 Le test consigne l’image exacte, le résultat de la copie et le démarrage après retrait et réinsertion.",
+        "A2 Connexion, Plasma, Labwc, écran seul, double écran, toucher des neuf zones et redémarrage sont notés séparément. Tout résultat inconnu le reste."
+      ],
+      "serves": [
+        "R4",
+        "R5",
+        "P4",
+        "P5"
+      ],
+      "blocked_by": [
+        "T-019"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-021",
+      "title": "Définir les prérequis d’une installation PC sans réseau",
+      "type": "research",
+      "for": "agent",
+      "status": "open",
+      "detail": "Décrire le profil PC de référence et la séparation entre système temporaire et système final.",
+      "criteria": [
+        "A1 Les composants de démarrage UEFI, la correspondance des partitions et la fermeture du système cible sont listés.",
+        "A2 La note rend explicites les limites de prise en charge du chiffrement, du double démarrage et du matériel non reconnu."
+      ],
+      "serves": [
+        "R1",
+        "R6",
+        "P1",
+        "P6"
+      ],
+      "blocked_by": [
+        "T-001",
+        "T-004"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-022",
+      "title": "Produire une image d’installation autonome pour un PC UEFI",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Exporter un média hybride testable sur stockage USB virtuel avec le système final préconstruit.",
+      "criteria": [
+        "A1 Le média démarre sans carte réseau dans une machine x86_64 UEFI vide et retrouve tous les éléments du profil.",
+        "A2 Une fermeture incomplète est détectée avant toute demande de partitionnement."
+      ],
+      "serves": [
+        "R2",
+        "R6",
+        "P2",
+        "P6"
+      ],
+      "blocked_by": [
+        "T-008",
+        "T-021"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-023",
+      "title": "Faire choisir le disque final depuis le système temporaire",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Afficher de nouveau les supports sur la machine cible. Aucune sélection de la machine de préparation ne peut être réutilisée.",
+      "criteria": [
+        "A1 La clé de démarrage et les disques protégés sont exclus. Un second accord identifie le disque entier qui sera remplacé.",
+        "A2 Sans choix clair ou en cas d’annulation, les deux disques de test gardent leurs empreintes."
+      ],
+      "serves": [
+        "R3",
+        "R6",
+        "P3",
+        "P6"
+      ],
+      "blocked_by": [
+        "T-013",
+        "T-022"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-024",
+      "title": "Installer le profil et redémarrer sans clé ni réseau",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Limiter le premier cas à un disque virtuel entier dédié, avec plan de partitions explicite et premier accès documenté.",
+      "criteria": [
+        "A1 La machine démarre sur le disque final seul et ouvre la session attendue. La révision concorde avec le manifeste.",
+        "A2 Le disque témoin garde son empreinte. Une interruption après partitionnement donne un état incomplet et une procédure de récupération."
+      ],
+      "serves": [
+        "R5",
+        "R6",
+        "R7",
+        "P5",
+        "P6",
+        "P7"
+      ],
+      "blocked_by": [
+        "T-017",
+        "T-023"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "high",
+      "kind": "feature"
+    },
+    {
+      "id": "T-025",
+      "title": "Rejouer l’installation sur une seconde machine virtuelle vierge",
+      "type": "task",
+      "for": "agent",
+      "status": "open",
+      "detail": "Confier la qualification à un testeur indépendant. Archiver un compte rendu expurgé.",
+      "criteria": [
+        "A1 Un essai sans réseau réussit avec la clé présentée comme disque USB. La clé retirée, le système démarre deux fois.",
+        "A2 Le testeur échange les ordres des disques et essaie une cible trop petite. Aucune écriture ne touche le témoin."
+      ],
+      "serves": [
+        "R3",
+        "R6",
+        "P3",
+        "P6"
+      ],
+      "blocked_by": [
+        "T-024"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null
+    },
+    {
+      "id": "T-026",
+      "title": "Préparer une distribution Linux et sa fiche de compatibilité",
+      "type": "deliver",
+      "for": "agent",
+      "status": "open",
+      "detail": "Rassembler un paquet de test, son empreinte, le guide de récupération et les limitations observées.",
+      "criteria": [
+        "A1 Un poste Linux vierge peut ouvrir le paquet et passer le diagnostic de prérequis. Les variantes non qualifiées restent signalées.",
+        "A2 La publication reste une décision distincte du responsable du projet. Aucune diffusion automatique."
+      ],
+      "serves": [
+        "R1",
+        "R7",
+        "P1",
+        "P7"
+      ],
+      "blocked_by": [
+        "T-020",
+        "T-025"
+      ],
+      "origin": "roadmap",
+      "created": "2026-12-25",
+      "closed": null,
+      "claimed_by": null,
+      "risk": "normal",
+      "kind": "feature"
+    }
+  ],
+  "fog": [],
+  "out_of_scope": []
+}

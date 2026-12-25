@@ -1,27 +1,28 @@
 # NixFlash
 
-**Préparer un support de démarrage à partir de sa configuration NixOS.** NixFlash est un projet d’application de bureau pour Linux. Il vise trois usages.
+**Préparer son système NixOS depuis une configuration existante.** NixFlash est un projet d’application de bureau pour produire une image, écrire une carte prête à démarrer ou créer une clé d’installation autonome.
 
-| Objectif | Résultat souhaité |
-| --- | --- |
-| Réutiliser une configuration | Une image vérifiable accompagnée de sa taille, de sa révision et de son empreinte |
-| Équiper un Raspberry Pi 5 | Une microSD contenant le système complet, prête à démarrer |
-| Réinstaller un PC UEFI | Une clé USB autonome pour installer le système sur un disque choisi sur place |
+> **État du projet • conception.** Le dépôt contient le plan, les critères d’acceptation et les contrôles du suivi. Il n’existe encore ni application installable ni commande de flash.
 
-> **Phase de conception.** Le premier prototype doit permettre d’exporter une image sans brancher de lecteur. Aucune commande d’écriture sur disque ni application installable n’est disponible pour l’instant.
+| Je veux… | Support préparé | Où fonctionnera NixOS ? |
+| --- | --- | --- |
+| Conserver une image pour plus tard | Fichier image et manifeste de vérification | Sur le support qui recevra l’image |
+| Équiper un Raspberry Pi 5 | microSD avec le système complet | Directement sur la carte |
+| Réinstaller un PC UEFI | Clé USB contenant l’installateur et le système choisi | Sur un autre disque, choisi depuis le PC |
 
-## Comment ça marchera
+Le premier jalon utilisable permettra de choisir une sortie dans un projet Nix local, de construire l’image et d’en vérifier les octets **sans brancher un disque**. L’accès en écriture viendra après les essais sur des supports virtuels.
 
-1. Choisir un projet Nix local et vérifier la machine cible.
-2. Examiner les prérequis, autoriser la construction et exporter l’image.
-3. Pour créer un support, identifier la destination et confirmer l’effacement.
-4. Relire les données copiées et signaler toute erreur avant le premier démarrage.
+## Se repérer
 
-L’installation sur PC demandera une seconde confirmation devant la machine qui recevra le système. La vérification de la copie et le démarrage effectif seront deux résultats distincts.
+- [Vision du produit](Vision.md) — sept résultats attendus et sept parcours proposés.
+- [Plan de développement](ROADMAP.md) — ordre des jalons, preuves attendues et première itération.
+- [Travaux détaillés](docs/TRAVAUX.md) — tâches, dépendances, risques et critères d’acceptation.
+- [Architecture proposée](docs/ARCHITECTURE.md) — construction Nix, choix de la cible et installation hors ligne.
+- [Protocole de validation](docs/VALIDATION.md) — scénarios d’erreur et qualification matérielle.
+- [Contribuer](CONTRIBUTING.md) — contrôles locaux et gestion du suivi.
 
-## Découvrir le projet
+## Vérifier le plan
 
-- [Feuille de route](ROADMAP.md) — ordre des versions proposées et limites de compatibilité.
-- [Architecture](docs/ARCHITECTURE.md) — construction Nix, choix de la cible et installation hors ligne.
-- [Protocole d’essais](docs/VALIDATION.md) — scénarios d’erreur et qualification matérielle.
-- [Contribuer](CONTRIBUTING.md) — reproduire les contrôles de documentation et proposer un changement.
+Depuis la racine du dépôt avec Python 3.10 ou plus récent et Git installé, lancer `python scripts/verifier_plan.py`. Ce contrôle fonctionne sans réseau, sans Nix et sans droits administrateur. Il ne valide ni une image ni un support.
+
+Les exemples et rapports publiés doivent rester anonymes. Ne jamais joindre à un ticket une configuration personnelle complète, une image de sa machine ou les journaux bruts d’une installation.

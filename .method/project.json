@@ -1,0 +1,49 @@
+{
+  "schema_version": 4,
+  "method_version": "9.1.0",
+  "template": false,
+  "name": "NixFlash",
+  "po": "Ge-LAG",
+  "revision": 31,
+  "updated_at": "2026-12-25",
+  "autonomy": {
+    "level": "branch",
+    "chosen_by": "default",
+    "chosen_on": "2026-12-25",
+    "quote": null,
+    "question": null
+  },
+  "vision": {
+    "revision": 0,
+    "foundations_sha256": null,
+    "sha256": null,
+    "accepted_by": null,
+    "accepted_on": null
+  },
+  "run": {
+    "state": "idle",
+    "started_on": null,
+    "deliveries": null,
+    "until": null,
+    "delivered": 0,
+    "reason": null,
+    "resume_on": null
+  },
+  "resume": {
+    "state": "Projet initialisé en 9.1.0. Vision proposée, 26 travaux et 16 scénarios. Aucun logiciel de flash livré.",
+    "next": "Faire relire la partie A de Vision.md, consigner le choix du responsable puis démarrer les quatre études et essais de faisabilité.",
+    "how": "Lire ROADMAP.md et docs/TRAVAUX.md. Exécuter python scripts/verifier_plan.py et python .method/tools/method.py next. Ne connecter aucun support réel pour ces travaux.",
+    "by": "Codex",
+    "at": "2026-12-25T16:25",
+    "blocker": null
+  },
+  "checkpoint": {
+    "journal": null,
+    "project": null
+  },
+  "required_means": [
+    "desktop-ui",
+    "cli"
+  ],
+  "deployments": {}
+}

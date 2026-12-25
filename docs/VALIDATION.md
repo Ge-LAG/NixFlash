@@ -1,6 +1,6 @@
 # Comment qualifier NixFlash
 
-**Scénarios prévus.** Les résultats attendus servent à préparer les essais. Aucun démarrage ni aucune écriture physique ne sont encore validés.
+**Plan d’essais proposé.** Aucun des scénarios produit ci-dessous n’est marqué réussi. Les tests de cohérence du dépôt portent uniquement sur les documents et leurs dépendances.
 
 ## Règles d’essai
 
@@ -10,24 +10,24 @@ Lorsqu’une opération est refusée avant la première écriture, le compteur d
 
 ## Matrice minimale
 
-| Cas | Préparation et action | Résultat observable |
-| --- | --- | --- |
-| V01 | Choisir un projet incomplet, puis un projet avec deux profils. Refuser l’évaluation. | Rien n’est exécuté avant accord. Après accord, les cibles sont distinguées ou le prérequis manquant est indiqué. |
-| V02 | Désactiver le constructeur ARM64. Rejouer ensuite sur un hôte compatible. | Le premier essai s’arrête avec une explication. Le second indique la cible réellement construite. |
-| V03 | Sans lecteur connecté, exporter le même flux brut puis compressé. Vérifier indépendamment l’image. | Même longueur et même empreinte du contenu brut. Aucun accès en écriture à un périphérique. |
-| V04 | Limiter l’espace, tronquer le flux ou interrompre la construction. | Aucune image incomplète n’est annoncée prête. L’ancien export reste intact. |
-| V05 | Simuler racine sur volume chiffré, RAID, swap, montage actif, disque source, média système et lecteur en lecture seule. | Chaque cible protégée est refusée avec un motif. Les parents physiques sont protégés aussi. |
-| V06 | Préparer deux lecteurs de même taille. Échanger la carte juste avant l’ouverture, puis réutiliser le même chemin système. | L’accord précédent expire. Aucun octet n’est écrit. L’identité incertaine conduit au refus. |
-| V07 | Présenter une cible plus petite que l’image décompressée d’un seul octet. Modifier ensuite l’image après confirmation. | Chaque essai est bloqué avant écriture. |
-| V08 | Refuser l’autorisation, puis réserver la cible avec un second processus. | Aucun contournement du refus, aucun processus graphique privilégié. |
-| V09 | Injecter une écriture courte, une erreur de synchronisation, une déconnexion et une annulation. | Les octets réellement transférés sont comptés. Un échec ne produit aucun succès. Le témoin reste intact. |
-| V10 | Inverser un octet après copie et avant relecture. Rejouer ensuite sans altération. | Échec détecté dans le premier cas. Dans le second, la plage exacte est vérifiée avant personnalisation. |
-| V11 | Provoquer une erreur avec de faux jetons, un chemin personnel, une adresse privée et un numéro de série fictif. | Aucun de ces éléments dans le rapport partageable. La cause utile reste lisible. |
-| V12 | Tenter une initialisation du compte sur un profil inconnu, puis sur le profil de référence. | Le premier cas reste à configurer. Le second ouvre une session sans identifiant commun à toutes les images. |
-| V13 | Sur une carte de test uniquement, effectuer les contrôles Pi 5 ci-dessous. | Une ligne de résultat par variante, y compris les dégradations constatées. |
-| V14 | Démarrer l’installateur comme périphérique USB virtuel en UEFI, sans réseau. Retirer un composant du système cible pour un essai négatif. | La dépendance manquante est signalée avant de toucher aux partitions. Le média complet permet de continuer. |
-| V15 | Permuter l’ordre de deux disques virtuels. Refuser le second effacement, puis effectuer un essai autorisé sur le disque jetable. | Le refus préserve les deux disques. L’installation autorisée préserve le disque témoin et la clé. |
-| V16 | Détacher la clé et démarrer deux fois sans réseau. Répéter sur une nouvelle machine virtuelle. | Le système installé correspond au manifeste, démarre et permet l’accès local. |
+| Cas | Préparation et action | Résultat observable | Promesses |
+| --- | --- | --- | --- |
+| V01 | Choisir un projet incomplet, puis un projet avec deux profils. Refuser l’évaluation. | Rien n’est exécuté avant accord. Après accord, les cibles sont distinguées ou le prérequis manquant est indiqué. | R1, P1 |
+| V02 | Désactiver le constructeur ARM64. Rejouer ensuite sur un hôte compatible. | Le premier essai s’arrête avec une explication. Le second indique la cible réellement construite. | R1, P1 |
+| V03 | Sans lecteur connecté, exporter le même flux brut puis compressé. Vérifier indépendamment l’image. | Même longueur et même empreinte du contenu brut. Aucun accès en écriture à un périphérique. | R2, P2 |
+| V04 | Limiter l’espace, tronquer le flux ou interrompre la construction. | Aucune image incomplète n’est annoncée prête. L’ancien export reste intact. | R2, P2 |
+| V05 | Simuler racine sur volume chiffré, RAID, swap, montage actif, disque source, média système et lecteur en lecture seule. | Chaque cible protégée est refusée avec un motif. Les parents physiques sont protégés aussi. | R3, P3 |
+| V06 | Préparer deux lecteurs de même taille. Échanger la carte juste avant l’ouverture, puis réutiliser le même chemin système. | L’accord précédent expire. Aucun octet n’est écrit. L’identité incertaine conduit au refus. | R3, P3 |
+| V07 | Présenter une cible plus petite que l’image décompressée d’un seul octet. Modifier ensuite l’image après confirmation. | Chaque essai est bloqué avant écriture. | R2, R3, P3 |
+| V08 | Refuser l’autorisation, puis réserver la cible avec un second processus. | Aucun contournement du refus, aucun processus graphique privilégié. | R3, P3 |
+| V09 | Injecter une écriture courte, une erreur de synchronisation, une déconnexion et une annulation. | Les octets réellement transférés sont comptés. Un échec ne produit aucun succès. Le témoin reste intact. | R4, P4 |
+| V10 | Inverser un octet après copie et avant relecture. Rejouer ensuite sans altération. | Échec détecté dans le premier cas. Dans le second, la plage exacte est vérifiée avant personnalisation. | R4, P4 |
+| V11 | Provoquer une erreur avec de faux jetons, un chemin personnel, une adresse privée et un numéro de série fictif. | Aucun de ces éléments dans le rapport partageable. La cause utile reste lisible. | R7, P7 |
+| V12 | Tenter une initialisation du compte sur un profil inconnu, puis sur le profil de référence. | Le premier cas reste à configurer. Le second ouvre une session sans identifiant commun à toutes les images. | R5, R7, P5 |
+| V13 | Sur une carte de test uniquement, effectuer les contrôles Pi 5 ci-dessous. | Une ligne de résultat par variante, y compris les dégradations constatées. | R5, P5 |
+| V14 | Démarrer l’installateur comme périphérique USB virtuel en UEFI, sans réseau. Retirer un composant du système cible pour un essai négatif. | La dépendance manquante est signalée avant de toucher aux partitions. Le média complet permet de continuer. | R1, R6, P6 |
+| V15 | Permuter l’ordre de deux disques virtuels. Refuser le second effacement, puis effectuer un essai autorisé sur le disque jetable. | Le refus préserve les deux disques. L’installation autorisée préserve le disque témoin et la clé. | R3, R6, P6 |
+| V16 | Détacher la clé et démarrer deux fois sans réseau. Répéter sur une nouvelle machine virtuelle. | Le système installé correspond au manifeste, démarre et permet l’accès local. | R6, P6 |
 
 ## Qualification du Raspberry Pi 5
 
