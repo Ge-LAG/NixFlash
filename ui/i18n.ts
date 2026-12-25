@@ -44,6 +44,10 @@ const fr = {
   piTftDescription: 'ARM64 · écran 3,5 pouces et tactile',
   pcDescription: 'Clé d’installation hors ligne',
   navigation: 'Navigation',
+  tauriMode: 'Moteur local · supports virtuels uniquement',
+  syntheticMode: 'Utiliser une image synthétique non amorçable',
+  realBuildWarning: 'Construction Nix réelle après consentement — démarrage non vérifié',
+  localExport: 'Fichiers exportés', localOnly: 'Chemins locaux — ne pas les inclure dans un rapport partagé',
 } as const;
 
 const en: Record<keyof typeof fr, string> = {
@@ -88,6 +92,10 @@ const en: Record<keyof typeof fr, string> = {
   piTftDescription: 'ARM64 · 3.5-inch display and touch',
   pcDescription: 'Offline installer USB key',
   navigation: 'Navigation',
+  tauriMode: 'Local engine · virtual devices only',
+  syntheticMode: 'Use a synthetic non-bootable image',
+  realBuildWarning: 'Real Nix build after consent — boot not verified',
+  localExport: 'Exported files', localOnly: 'Local paths — do not include them in a shared report',
 };
 
 const dictionaries = { fr, en };

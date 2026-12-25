@@ -1,5 +1,5 @@
 import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
-import type { CopyReport, Device, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './types';
+import type { CopyReport, Device, ExportLocation, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './types';
 
 const profiles: Profile[] = [
   { id: 'pi5-hdmi', name: 'Raspberry Pi 5 — HDMI', description: 'ARM64 · carte prête à démarrer', architecture: 'aarch64', kind: 'sd_card', encoding: 'raw', target_attribute: 'packages.aarch64-linux.sd-hdmi' },
@@ -20,6 +20,7 @@ function device(id: string, inode: number, overrides: Partial<Device> = {}): Dev
 }
 
 export class DemoService implements NixFlashService {
+  readonly mode = 'demo' as const;
   private revision = '0123456789abcdef0123456789abcdef01234567';
   private lock = 'b'.repeat(64);
   private generation = 1;
@@ -47,6 +48,10 @@ export class DemoService implements NixFlashService {
       source_revision: this.revision, lock_sha256: this.lock, builder: 'synthetic', nix_version: null,
       size_bytes: 1_048_576, sha256: digest,
     };
+  }
+
+  async exportLocation(manifest: ImageManifest): Promise<ExportLocation> {
+    return { image_path: '/demo/' + manifest.profile_id + '.img', manifest_path: '/demo/' + manifest.profile_id + '.json' };
   }
 
   async listDevices(): Promise<Inventory> {
@@ -87,12 +92,14 @@ export class DemoService implements NixFlashService {
     return { manifest, components: ['uefi-boot', 'nixos-system', 'installer'], complete: manifest.profile_kind === 'installer' };
   }
 
-  async installVirtual(bundle: OfflineBundle, targetId: string, bootId: string, phrase: string): Promise<InstallReport> {
+  async installVirtual(bundle: OfflineBundle, targetId: string, bootId: string, flashPhrase: string, installPhrase: string, plan: WritePlan): Promise<InstallReport> {
     await wait();
     if (!bundle.complete) throw new Error('bundle_incomplete');
     if (targetId === bootId || targetId === 'system-disk' || targetId === 'witness-disk') throw new Error('protected_device');
-    if (phrase !== 'INSTALLER ' + targetId) throw new Error('confirmation_expired');
-    return { target_device_id: targetId, image_sha256: bundle.manifest.sha256, bytes_written: bundle.manifest.size_bytes, read_back: true, reboot_observed: false };
+    const confirmed = await this.confirmPlan(plan, flashPhrase);
+    if (!confirmed.confirmation_token || plan.inventory_generation !== this.generation) throw new Error('confirmation_expired');
+    if (installPhrase !== 'INSTALLER ' + targetId + ' ' + plan.plan_id) throw new Error('confirmation_expired');
+    return { target_device_id: targetId, image_sha256: bundle.manifest.sha256, bytes_written: bundle.manifest.size_bytes, read_back: true, reboot_observed: false, simulation: true };
   }
 
   simulateSwap(): void {

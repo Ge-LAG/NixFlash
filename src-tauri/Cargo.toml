@@ -14,13 +14,20 @@ path = "src/main.rs"
 
 [features]
 default = []
-desktop = ["dep:tauri"]
+desktop = ["dep:tauri", "dep:tauri-build"]
 
 [dependencies]
 nixflash-core.workspace = true
 nixflash-device.workspace = true
 nixflash-installer.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
 tauri = { workspace = true, optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [], optional = true }
+
+[dev-dependencies]
+sha2.workspace = true
+hex.workspace = true

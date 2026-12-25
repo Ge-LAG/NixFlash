@@ -57,8 +57,12 @@ describe('NixFlash UX', () => {
     const service = new DemoService();
     const manifest = await service.buildAndExport('/demo', 'pc-uefi-installer', true);
     const bundle = await service.createOfflineBundle(manifest);
-    const report = await service.installVirtual(bundle, 'virtual-b', 'boot-key', 'INSTALLER virtual-b');
+    const plan = await service.createWritePlan('virtual-b', manifest);
+    const flashPhrase = 'EFFACER ' + plan.plan_id;
+    const installPhrase = 'INSTALLER virtual-b ' + plan.plan_id;
+    const report = await service.installVirtual(bundle, 'virtual-b', 'boot-key', flashPhrase, installPhrase, plan);
     expect(report.read_back).toBe(true);
     expect(report.reboot_observed).toBe(false);
+    expect(report.simulation).toBe(true);
   });
 });
