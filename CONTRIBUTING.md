@@ -34,3 +34,9 @@ Les changements de suivi se font avec la commande de la méthode. Régénérer e
 La première étape de développement attend la validation explicite des fondations par le responsable produit. L’autonomie est limitée par défaut aux branches de travail. Aucune fusion, publication de version, dépense ou opération sur support réel n’est autorisée par la seule présence d’un ticket.
 
 À la fin d’une passe, examiner les possibilités de réemploi, vérifier les nouvelles entrées pour éliminer toute donnée privée, puis enregistrer le point de reprise. Les preuves et journaux bruts restent hors du dépôt public.
+
+## Contrôles de l’application MVP
+
+Exécuter également `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `npm ci`, `npm run check`, `npm test` et `npm run build`. Le parcours `cargo run -p nixflash-cli -- demo <répertoire-temporaire>` utilise uniquement des images synthétiques et des fichiers `.virtual`.
+
+La compilation native `cargo check -p nixflash-desktop --features desktop` exige `pkg-config`, GLib, GTK et WebKit pour Tauri. Son échec dans un environnement qui ne les fournit pas doit être consigné comme limite d’environnement, jamais comme réussite. Aucun test ne doit ouvrir un périphérique physique en écriture ou utiliser de droits élevés.

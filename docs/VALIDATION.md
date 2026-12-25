@@ -1,6 +1,6 @@
 # Comment qualifier NixFlash
 
-**Plan d’essais proposé.** Aucun des scénarios produit ci-dessous n’est marqué réussi. Les tests de cohérence du dépôt portent uniquement sur les documents et leurs dépendances.
+**Plan d’essais et preuves.** Les résultats réellement exécutés pour le MVP virtuel sont consignés dans [MVP.md](MVP.md). Les scénarios matériels ci-dessous restent non vérifiés et aucune réussite de démarrage n’est déduite d’une simulation. Les tests de cohérence du dépôt portent sur les documents, leurs dépendances et le moteur virtuel.
 
 ## Règles d’essai
 

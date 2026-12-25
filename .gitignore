@@ -26,6 +26,7 @@
 *.qcow2
 *.vmdk
 *.vdi
+*.virtual
 *.log
 *.key
 *.pem
