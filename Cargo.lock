@@ -1942,7 +1942,6 @@ dependencies = [
  "fs2",
  "hex",
  "libc",
- "nixflash-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
