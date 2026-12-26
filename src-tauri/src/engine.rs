@@ -1,7 +1,8 @@
 use nixflash_core::{
     export_image, inspect_project, list_profiles, report_for_error, shareable_report,
-    verify_export, BuildRequest, Consent, CoreError, DiagnosticReport, ImageBuilder, ImageManifest,
-    NixBuilder, Profile, ProjectSnapshot, SyntheticBuilder,
+    verify_export, Architecture, BuildRequest, BuilderKind, Consent, CoreError, DiagnosticReport,
+    ImageBuilder, ImageManifest, NixBuilder, Profile, ProfileKind, ProjectSnapshot,
+    SyntheticBuilder,
 };
 use nixflash_device::{
     confirm_plan, create_plan, evaluate_device, flash_virtual, inspect_virtual, Device,
@@ -15,7 +16,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use thiserror::Error;
 
@@ -31,6 +32,8 @@ pub enum EngineError {
     Io(#[from] std::io::Error),
     #[error("entrée invalide")]
     Input,
+    #[error("Raspberry Pi Imager est indisponible")]
+    ImagerUnavailable,
 }
 
 pub type EngineResult<T> = Result<T, EngineError>;
@@ -73,6 +76,7 @@ fn device_diagnostic(error: &DeviceError) -> DiagnosticReport {
 impl EngineError {
     pub fn diagnostic(&self) -> DiagnosticReport {
         match self {
+            Self::ImagerUnavailable => report("export", "unsupported", "resume_with_new_operation"),
             Self::Core(error) => report_for_error(error),
             Self::Device(error) => device_diagnostic(error),
             Self::Install(error) => match error {
@@ -153,6 +157,8 @@ pub struct InstallCommand<'a> {
 pub struct Engine {
     root: PathBuf,
     state: Mutex<State>,
+    build_job: Mutex<()>,
+    cancelled: AtomicBool,
 }
 
 impl Engine {
@@ -165,6 +171,8 @@ impl Engine {
         Ok(Self {
             root,
             state: Mutex::new(State::default()),
+            build_job: Mutex::new(()),
+            cancelled: AtomicBool::new(false),
         })
     }
 
@@ -187,6 +195,10 @@ impl Engine {
         Ok(list_profiles(path, &consent)?)
     }
 
+    pub fn cancel_build(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
     pub fn build_export(
         &self,
         project: &Path,
@@ -196,6 +208,11 @@ impl Engine {
         accepted: bool,
         synthetic: bool,
     ) -> EngineResult<ImageManifest> {
+        // One cancellable job per window. Do not hold the image registry lock
+        // while Nix runs, decompresses or hashes a multi-gigabyte image.
+        let _job = self.build_job.try_lock().map_err(|_| EngineError::Input)?;
+        let cancel = &self.cancelled;
+        cancel.store(false, Ordering::Release);
         let snapshot = inspect_project(project)?;
         let profile = snapshot
             .profiles
@@ -203,10 +220,16 @@ impl Engine {
             .find(|profile| profile.id == profile_id)
             .ok_or(EngineError::Input)?
             .clone();
-        let workspace = tempfile::tempdir_in(&self.root)?;
-        let output = tempfile::tempdir_in(&self.root)?;
+        let mut private = tempfile::Builder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            private.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let workspace = private.tempdir_in(&self.root)?;
+        let output = private.prefix("export-").tempdir_in(&self.root)?;
         let request = BuildRequest {
-            snapshot: snapshot.clone(),
+            snapshot,
             profile,
             consent: Consent {
                 source_revision: revision.into(),
@@ -215,14 +238,16 @@ impl Engine {
             },
             workspace: workspace.path().to_path_buf(),
         };
-        let cancel = AtomicBool::new(false);
         let built = if synthetic {
-            SyntheticBuilder::default().build(&request, &cancel)?
+            SyntheticBuilder::default().build(&request, cancel)?
         } else {
-            NixBuilder::default().build(&request, &cancel)?
+            NixBuilder::default().build(&request, cancel)?
         };
-        let exported = export_image(&built, output.path(), &cancel)?;
+        let exported = export_image(&built, output.path(), cancel)?;
         let manifest = verify_export(&exported.image_path, &exported.manifest_path)?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(CoreError::Cancelled.into());
+        }
         let _ = output.keep();
         let stored = StoredImage {
             manifest: manifest.clone(),
@@ -458,11 +483,42 @@ impl Engine {
     }
 
     pub fn verify_stored(&self, manifest_sha256: &str) -> EngineResult<ImageManifest> {
-        let state = self.state.lock().expect("engine mutex");
-        let image = state
+        let image = self
+            .state
+            .lock()
+            .expect("engine mutex")
             .images
             .get(manifest_sha256)
+            .cloned()
             .ok_or(EngineError::Input)?;
-        Ok(verify_export(&image.image_path, &image.manifest_path)?)
+        let checked = verify_export(&image.image_path, &image.manifest_path)?;
+        if checked != image.manifest {
+            return Err(CoreError::InvalidManifest.into());
+        }
+        Ok(checked)
+    }
+
+    pub fn imager_catalog(&self, manifest_sha256: &str) -> EngineResult<PathBuf> {
+        let image = self
+            .state
+            .lock()
+            .expect("engine mutex")
+            .images
+            .get(manifest_sha256)
+            .cloned()
+            .ok_or(EngineError::Input)?;
+        if image.manifest.builder != BuilderKind::Nix
+            || image.manifest.profile_kind != ProfileKind::SdCard
+            || image.manifest.architecture != Architecture::Aarch64
+            || image.image_path.canonicalize()? != image.image_path
+            || image.manifest_path.canonicalize()? != image.manifest_path
+        {
+            return Err(CoreError::InvalidManifest.into());
+        }
+        Ok(nixflash_core::imager::prepare_catalog(
+            &image.image_path,
+            &image.manifest_path,
+            &image.manifest,
+        )?)
     }
 }

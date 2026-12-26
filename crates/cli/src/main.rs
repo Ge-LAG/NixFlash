@@ -1,3 +1,5 @@
+mod pi;
+
 use clap::{Parser, Subcommand};
 use nixflash_core::{
     export_image, hash_raw_file, inspect_project, list_profiles, report_for_error,
@@ -23,7 +25,7 @@ use thiserror::Error;
 #[command(
     name = "nixflash",
     version,
-    about = "Construction et flash virtuel vérifiable de NixOS"
+    about = "Préparer NixOS, vérifier les images et ouvrir Raspberry Pi Imager"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -32,6 +34,21 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Construire un profil SD ARM64 d'un clone local, après confirmation.
+    Pi {
+        project: PathBuf,
+        #[arg(long, default_value = "pi5")]
+        profile: String,
+        /// Dossier existant pour un nouvel export privé.
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Ouvrir le catalogue dans l'interface d'Imager, sans choisir le support.
+        #[arg(long)]
+        imager: bool,
+        /// Lire et contrôler uniquement le projet et le profil sélectionné.
+        #[arg(long, conflicts_with = "imager")]
+        inspect: bool,
+    },
     Inspect {
         project: PathBuf,
     },
@@ -462,6 +479,16 @@ fn demo(output: &Path) -> Result<DemoOutput> {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
+        Commands::Pi {
+            project,
+            profile,
+            output,
+            imager,
+            inspect,
+        } => pi::run(&project, &profile, output, imager, inspect).map_err(|error| {
+            eprintln!("Préparation Pi interrompue • {error}");
+            error
+        }),
         Commands::Inspect { project } => print_json(&inspect_project(&project)?),
         Commands::Profiles {
             project,

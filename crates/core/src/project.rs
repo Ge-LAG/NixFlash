@@ -3,8 +3,12 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
+use std::io::Read;
+use std::path::{Component, Path};
+use std::process::{Command, Stdio};
+
+pub(crate) const TOOL_PATH: &str =
+    "/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/usr/bin:/bin";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Consent {
@@ -33,24 +37,80 @@ fn regular_file(path: &Path) -> Result<bool, CoreError> {
     }
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, CoreError> {
-    let output = Command::new("git")
+fn git_command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .arg("--no-replace-objects")
         .arg("-C")
         .arg(root)
         .arg("-c")
         .arg("core.fsmonitor=false")
-        .args(args)
+        .arg("-c")
+        .arg("core.hooksPath=/dev/null")
         .env_clear()
-        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .env("PATH", TOOL_PATH)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_ALLOW_PROTOCOL", "")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .output()?;
-    if !output.status.success() {
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<String, CoreError> {
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    let mut child = git_command(root)
+        .args(args)
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut data = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .unwrap()
+        .take(LIMIT + 1)
+        .read_to_end(&mut data);
+    if read.is_err() || data.len() as u64 > LIMIT {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(CoreError::InvalidProject(
+            "sortie Git illisible ou trop volumineuse".into(),
+        ));
+    }
+    if !child.wait()?.success() {
         return Err(CoreError::InvalidProject("révision Git illisible".into()));
     }
-    String::from_utf8(output.stdout)
-        .map_err(|_| CoreError::InvalidProject("sortie Git non UTF-8".into()))
+    String::from_utf8(data).map_err(|_| CoreError::InvalidProject("sortie Git non UTF-8".into()))
+}
+
+fn clean_worktree(root: &Path) -> Result<bool, CoreError> {
+    // Git status can execute repository-specific clean filters. Refuse them
+    // before inspecting the working tree, even before consent to run Nix.
+    let filters = git_command(root)
+        .args([
+            "config",
+            "--name-only",
+            "--get-regexp",
+            r"^filter\..*\.(clean|process)$",
+        ])
+        .stdout(Stdio::null())
+        .status()?;
+    if filters.code() != Some(1) {
+        return Ok(false);
+    }
+    Ok(git(
+        root,
+        &[
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=all",
+        ],
+    )?
+    .is_empty())
 }
 
 fn valid_revision(revision: &str) -> bool {
@@ -62,7 +122,12 @@ fn read_profiles(root: &Path) -> Result<Vec<Profile>, CoreError> {
     if !regular_file(&path)? {
         return Ok(Vec::new());
     }
-    let config: ProjectConfig = toml::from_str(&fs::read_to_string(path)?)?;
+    parse_profiles(&fs::read_to_string(path)?)
+}
+
+fn parse_profiles(text: &str) -> Result<Vec<Profile>, CoreError> {
+    let config: ProjectConfig = toml::from_str(text)
+        .map_err(|_| CoreError::InvalidProject("nixflash.toml invalide".into()))?;
     if config.schema_version != 1 {
         return Err(CoreError::InvalidProject(
             "version de configuration inconnue".into(),
@@ -83,7 +148,10 @@ fn read_profiles(root: &Path) -> Result<Vec<Profile>, CoreError> {
             ));
         }
         let attribute = &profile.target_attribute;
-        if !(attribute.starts_with("packages.") || attribute.starts_with("nixosConfigurations."))
+        if attribute.len() > 256
+            || attribute.split('.').any(str::is_empty)
+            || !(attribute.starts_with("packages.")
+                || attribute.starts_with("nixosConfigurations."))
             || !attribute
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
@@ -101,13 +169,19 @@ pub fn inspect_project(root: &Path) -> Result<ProjectSnapshot, CoreError> {
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(CoreError::InvalidProject("dossier régulier requis".into()));
     }
+    let canonical_root = root.canonicalize()?;
+    let root = canonical_root.as_path();
     let has_flake = regular_file(&root.join("flake.nix"))?;
     let has_lock = regular_file(&root.join("flake.lock"))?;
-    let revision = git(root, &["rev-parse", "HEAD"]).unwrap_or_default();
-    let revision = revision.trim().to_string();
-    let dirty = git(root, &["status", "--porcelain"])
-        .map(|out| !out.trim().is_empty())
-        .unwrap_or(true);
+    let revision = if root.join(".git").exists() {
+        git(root, &["rev-parse", "--verify", "HEAD^{commit}"])
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    } else {
+        String::new()
+    };
+    let mut dirty = !valid_revision(&revision) || !clean_worktree(root).unwrap_or(false);
     let lock_sha256 = if has_lock {
         hex::encode(Sha256::digest(fs::read(root.join("flake.lock"))?))
     } else {
@@ -118,6 +192,16 @@ pub fn inspect_project(root: &Path) -> Result<ProjectSnapshot, CoreError> {
     } else {
         Vec::new()
     };
+    if !dirty && !profiles.is_empty() {
+        // A clean work tree may still hide an ignored or assume-unchanged
+        // profile. Do not present such a profile as belonging to this commit.
+        let declared = git(
+            root,
+            &["cat-file", "blob", &format!("{revision}:nixflash.toml")],
+        )
+        .and_then(|text| parse_profiles(&text));
+        dirty = !declared.is_ok_and(|committed| committed == profiles);
+    }
     let name = root
         .file_name()
         .and_then(|name| name.to_str())
@@ -178,11 +262,6 @@ pub(crate) fn freeze_project(
     destination: &Path,
 ) -> Result<(), CoreError> {
     validate_consent(snapshot, consent)?;
-    if snapshot.root.join(".gitmodules").exists() {
-        return Err(CoreError::InvalidProject(
-            "les sous-modules ne sont pas pris en charge".into(),
-        ));
-    }
     fs::create_dir(destination)?;
     let source = snapshot.root.canonicalize()?;
     let target = destination.canonicalize()?;
@@ -191,42 +270,69 @@ pub(crate) fn freeze_project(
             "source et copie doivent être disjoints".into(),
         ));
     }
-    copy_directory(&source, &target, true)?;
-    let current = inspect_project(&snapshot.root)?;
-    if current.revision != snapshot.revision
-        || current.lock_sha256 != snapshot.lock_sha256
-        || current.dirty != snapshot.dirty
+    // Read committed objects, never the work tree. Includes executable bits
+    // but no ignored files, Git metadata, checkout filters or export rules.
+    let tree = git(
+        &source,
+        &["ls-tree", "-rz", "--full-tree", &snapshot.revision],
+    )?;
+    for entry in tree.split_terminator('\0') {
+        extract_blob(&source, &target, entry)?;
+    }
+    if !regular_file(&target.join("flake.nix"))?
+        || !regular_file(&target.join("flake.lock"))?
+        || hex::encode(Sha256::digest(fs::read(target.join("flake.lock"))?)) != snapshot.lock_sha256
+        || read_profiles(&target)? != snapshot.profiles
     {
         return Err(CoreError::ConsentRequired);
     }
-    Ok(())
+    verify_unchanged(snapshot)
 }
 
-fn copy_directory(source: &Path, destination: &Path, root: bool) -> Result<(), CoreError> {
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if root && name == ".git" {
-            continue;
-        }
-        let source_path = entry.path();
-        let destination_path = destination.join(&name);
-        let metadata = fs::symlink_metadata(&source_path)?;
-        if metadata.file_type().is_symlink() {
-            return Err(CoreError::InvalidProject(
-                "lien symbolique refusé dans la source".into(),
-            ));
-        }
-        if metadata.is_dir() {
-            fs::create_dir(&destination_path)?;
-            copy_directory(&source_path, &destination_path, false)?;
-        } else if metadata.is_file() {
-            fs::copy(&source_path, &destination_path)?;
-        } else {
-            return Err(CoreError::InvalidProject(
-                "type de fichier non pris en charge".into(),
-            ));
-        }
+fn extract_blob(source: &Path, target: &Path, entry: &str) -> Result<(), CoreError> {
+    let invalid = || {
+        CoreError::InvalidProject(
+            "entrée Git refusée (lien, sous-module ou chemin invalide)".into(),
+        )
+    };
+    let (header, name) = entry.split_once('\t').ok_or_else(invalid)?;
+    let mut fields = header.split(' ');
+    let mode = fields.next().ok_or_else(invalid)?;
+    if !matches!(mode, "100644" | "100755") || fields.next() != Some("blob") {
+        return Err(invalid());
+    }
+    let oid = fields
+        .next()
+        .filter(|oid| valid_revision(oid))
+        .ok_or_else(invalid)?;
+    let path = Path::new(name);
+    if name.is_empty()
+        || name == ".gitmodules"
+        || name.contains('\\')
+        || path
+            .components()
+            .any(|c| !matches!(c, Component::Normal(part) if !part.eq_ignore_ascii_case(".git")))
+    {
+        return Err(invalid());
+    }
+    let file = target.join(path);
+    fs::create_dir_all(file.parent().ok_or_else(invalid)?)?;
+    let output = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&file)?;
+    if !git_command(source)
+        .args(["cat-file", "blob", oid])
+        .stdout(output)
+        .status()?
+        .success()
+    {
+        return Err(CoreError::InvalidProject("objet Git illisible".into()));
+    }
+    #[cfg(unix)]
+    if mode == "100755" {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755))?;
     }
     Ok(())
 }
@@ -236,6 +342,9 @@ pub(crate) fn verify_unchanged(snapshot: &ProjectSnapshot) -> Result<(), CoreErr
     if current.revision != snapshot.revision
         || current.lock_sha256 != snapshot.lock_sha256
         || current.dirty != snapshot.dirty
+        || current.has_flake != snapshot.has_flake
+        || current.has_lock != snapshot.has_lock
+        || current.profiles != snapshot.profiles
     {
         return Err(CoreError::InvalidProject(
             "la source a changé pendant la construction".into(),

@@ -66,7 +66,7 @@ pub struct BuiltImage {
     pub nix_version: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageManifest {
     pub format_version: u32,
     pub profile_id: String,

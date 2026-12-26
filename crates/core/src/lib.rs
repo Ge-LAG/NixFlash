@@ -2,6 +2,7 @@ mod builder;
 mod diagnostic;
 mod error;
 mod export;
+pub mod imager;
 mod project;
 mod types;
 

@@ -21,7 +21,7 @@ pub fn evaluate_device(device: &Device, image_size: u64) -> Eligibility {
             ProtectionReason::TooSmall,
         ),
         (
-            device.kind == crate::DeviceKind::Unknown,
+            device.kind != crate::DeviceKind::VirtualFile,
             ProtectionReason::Unsupported,
         ),
     ] {

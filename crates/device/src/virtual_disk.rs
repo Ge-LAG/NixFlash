@@ -71,6 +71,10 @@ fn identity(path: &Path, _metadata: &fs::Metadata, size_bytes: u64) -> DeviceIde
 
 fn device_from_file(path: &Path, file: &File) -> Result<Device, DeviceError> {
     let metadata = file.metadata()?;
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&metadata) != 1 {
+        return Err(DeviceError::InvalidTarget);
+    }
     if !metadata.is_file() || metadata.len() < HEADER_SIZE + MAGIC.len() as u64 {
         return Err(DeviceError::InvalidTarget);
     }
@@ -103,8 +107,19 @@ pub fn inspect_virtual(path: &Path) -> Result<Device, DeviceError> {
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(DeviceError::InvalidTarget);
     }
-    let file = File::open(path)?;
+    let file = open_target(path, false)?;
     device_from_file(path, &file)
+}
+
+fn open_target(path: &Path, write: bool) -> Result<File, DeviceError> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(write);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    Ok(options.open(path)?)
 }
 
 pub trait CopyHook {
@@ -131,6 +146,7 @@ fn same_open_file(path: &Path, file: &File, expected_len: u64) -> Result<(), Dev
     if path_metadata.file_type().is_symlink()
         || !path_metadata.is_file()
         || path_metadata.dev() != file_metadata.dev()
+        || file_metadata.nlink() != 1
         || path_metadata.ino() != file_metadata.ino()
         || path_metadata.len() != expected_len
         || file_metadata.len() != expected_len
@@ -159,7 +175,7 @@ fn flash_with_hook(
     if path_metadata.file_type().is_symlink() || !path_metadata.is_file() {
         return Err(DeviceError::InvalidTarget);
     }
-    let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
+    let mut file = open_target(&path, true)?;
     file.try_lock_exclusive().map_err(|error| {
         if error.kind() == std::io::ErrorKind::WouldBlock {
             DeviceError::Locked
@@ -483,6 +499,19 @@ mod tests {
         assert!(matches!(
             create_plan(&inventory, &disk.identity.id, &image, &sha),
             Err(DeviceError::Protected(reasons)) if reasons.contains(&crate::ProtectionReason::TooSmall)
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hard_link_to_virtual_disk_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("target.virtual");
+        VirtualDisk::create(&target, 8192).unwrap();
+        fs::hard_link(&target, temp.path().join("duplicate")).unwrap();
+        assert!(matches!(
+            inspect_virtual(&target),
+            Err(DeviceError::InvalidTarget)
         ));
     }
 

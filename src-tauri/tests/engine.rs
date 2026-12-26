@@ -71,6 +71,7 @@ fn desktop_engine_runs_export_flash_and_double_confirmed_install() {
     let location = engine.export_location(&manifest.sha256).unwrap();
     assert!(location.image_path.is_file());
     assert!(location.manifest_path.is_file());
+    assert!(engine.imager_catalog(&manifest.sha256).is_err());
     let devices = engine.list_devices().unwrap();
     assert_eq!(devices.devices.len(), 4);
     let virtual_a = devices.aliases.get("virtual-a").unwrap().clone();

@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from './contracts';
-import { DemoService } from './services/demo';
+import { DemoService, demoService } from './services/demo';
 import defaultService from './services';
 import type { CopyReport, ExportLocation, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './services/types';
 import { stepLabels, translate, type Language, type MessageKey } from './i18n';
 
 interface AppProps { service?: NixFlashService }
 
-const diagnosticCodes = ['invalid_project', 'consent_required', 'protected_device', 'confirmation_expired', 'bundle_incomplete', 'copy_failed'];
+const diagnosticCodes = ['invalid_project', 'consent_required', 'protected_device', 'confirmation_expired', 'bundle_incomplete', 'copy_failed', 'verification_failed'];
 
 function diagnosticFor(message: string): DiagnosticReport {
   return {
@@ -19,13 +19,19 @@ function diagnosticFor(message: string): DiagnosticReport {
   };
 }
 
-export default function App({ service = defaultService }: AppProps) {
+export default function App({ service: initialService = defaultService }: AppProps) {
   const [language, setLanguage] = useState<Language>('fr');
+  const [preview, setPreview] = useState(false);
+  const service: NixFlashService = preview ? demoService : initialService;
+  const demo = service.mode === 'demo';
   const [step, setStep] = useState(0);
-  const [path, setPath] = useState('/demo/nixflash');
+  const [localPath, setLocalPath] = useState('');
+  const path = demo ? '/demo/nixflash' : localPath;
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [consent, setConsent] = useState(false);
-  const [synthetic, setSynthetic] = useState(true);
+  const [building, setBuilding] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [imagerRequested, setImagerRequested] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [manifest, setManifest] = useState<ImageManifest | null>(null);
@@ -41,15 +47,19 @@ export default function App({ service = defaultService }: AppProps) {
   const [copyReport, setCopyReport] = useState<CopyReport | null>(null);
   const [bundle, setBundle] = useState<OfflineBundle | null>(null);
   const [installReport, setInstallReport] = useState<InstallReport | null>(null);
-  const [intention, setIntention] = useState<'direct' | 'installer'>('direct');
   const t = (key: MessageKey) => translate(language, key);
-  const labels = useMemo(() => stepLabels(language), [language]);
-  const profileDescription = (id: string) => {
-    if (id === 'pi5-hdmi') return t('piHdmiDescription');
-    if (id === 'pi5-tft') return t('piTftDescription');
-    if (id === 'pc-uefi-installer') return t('pcDescription');
-    return '';
+  const labels = useMemo(() => stepLabels(language).slice(0, demo ? (profile?.kind === 'sd_card' ? 4 : 5) : 3), [language, demo, profile]);
+  const profileDescription = (item: Profile) => {
+    if (!demo) return item.description;
+    if (item.id === 'pi5-hdmi') return t('piHdmiDescription');
+    if (item.id === 'pi5-tft') return t('piTftDescription');
+    if (item.id === 'pc-uefi-installer') return t('pcDescription');
+    return item.description;
   };
+  const issue = !project ? null
+    : !project.has_flake || !project.has_lock ? t('missingFlake')
+    : project.dirty || !project.revision ? t('dirty')
+    : project.profiles.length === 0 ? t('missingProfiles') : null;
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
 
@@ -61,40 +71,92 @@ export default function App({ service = defaultService }: AppProps) {
       await operation();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'copy_failed';
-      setError(message);
-      setDiagnostic(diagnosticFor(message));
+      const report = service.diagnostic();
+      const diagnostic = !demo && report.code === message ? report : diagnosticFor(message);
+      setError(diagnostic.code);
+      setDiagnostic(diagnostic);
     } finally {
       setBusy(false);
     }
   };
 
-  const inspect = () => run(async () => {
-    const snapshot = await service.inspectProject(path);
-    setProject(snapshot);
-    setProfiles([]);
-    setProfile(null);
+  const resetOutput = () => {
     setManifest(null);
     setLocation(null);
+    setImagerRequested(false);
+    setBundle(null);
+    setInventory(null);
+    selectDevice('');
+    setError('');
+    setDiagnostic(null);
+  };
+
+  const resetSource = () => {
+    setProject(null);
+    setConsent(false);
+    setProfiles([]);
+    setProfile(null);
+    resetOutput();
+  };
+
+  const inspect = () => run(async () => {
+    resetSource();
+    setProject(await service.inspectProject(path));
   });
 
   const loadProfiles = () => run(async () => {
-    if (!project) return;
+    if (!project || issue || !consent) return;
+    setProfiles([]);
+    setProfile(null);
+    resetOutput();
     setProfiles(await service.listProfiles(path, consent, project.revision, project.lock_sha256));
   });
 
   const build = () => run(async () => {
-    if (!profile || !project) return;
-    const result = await service.buildAndExport(path, profile.id, consent, project.revision, project.lock_sha256, synthetic);
-    setManifest(result);
-    setLocation(await service.exportLocation(result));
+    if (!profile || !project || !consent || issue) return;
+    resetOutput();
+    setBuilding(true);
+    setCancelling(false);
+    try {
+      const result = await service.buildAndExport(path, profile.id, consent, project.revision, project.lock_sha256);
+      if (result.builder !== (demo ? 'synthetic' : 'nix') || result.profile_id !== profile.id
+        || result.source_revision !== project.revision || result.lock_sha256 !== project.lock_sha256
+        || result.profile_kind !== profile.kind || result.architecture !== profile.architecture
+        || result.target_attribute !== profile.target_attribute || result.encoding !== profile.encoding
+        || !/^[0-9a-f]{64}$/.test(result.sha256) || result.size_bytes <= 0) {
+        throw new Error('verification_failed');
+      }
+      if (!demo) setLocation(await service.exportLocation(result));
+      setManifest(result);
+    } finally {
+      setBuilding(false);
+    }
+  });
+
+  const cancel = async () => {
+    if (!building || !service.cancelBuild) return;
+    setCancelling(true);
+    try { await service.cancelBuild(); }
+    catch { setCancelling(false); setError('cancel_failed'); }
+  };
+
+  const openImager = () => run(async () => {
+    if (!manifest || manifest.builder !== 'nix' || !service.openImager) return;
+    setImagerRequested(false);
+    try {
+      await service.openImager(manifest);
+      setImagerRequested(true);
+    } catch (cause) {
+      if (service.diagnostic().code !== 'unsupported') resetOutput();
+      throw cause;
+    }
   });
 
   const loadDevices = () => run(async () => {
+    if (!demo) return;
+    selectDevice('');
+    setInventory(null);
     setInventory(await service.listDevices());
-    setDeviceId('');
-    setPlan(null);
-    setPhrase('');
-    setCopyReport(null);
   });
 
   const selectDevice = (id: string) => {
@@ -140,6 +202,7 @@ export default function App({ service = defaultService }: AppProps) {
   });
 
   const next = () => {
+    if (busy || (step === 2 && !demo)) return;
     setError('');
     setDiagnostic(null);
     setStep(current => Math.min(4, current + 1));
@@ -162,36 +225,42 @@ export default function App({ service = defaultService }: AppProps) {
           <div className="trust-card"><strong>{t('trustTitle')}</strong><p>{t('trustBody')}</p></div>
         </aside>
         <section className="workspace" aria-live="polite">
-          {step === 0 && <Section title={t('projectTitle')} help={t('projectHelp')}>
-            <label className="field"><span>{t('projectLabel')}</span><input value={path} onChange={event => setPath(event.target.value)} spellCheck={false} /></label>
-            <button className="primary" onClick={inspect} disabled={busy}>{t('inspect')}</button>
-            {project && <div className="success-panel"><strong>✓ {project.name}</strong><dl>
+          <fieldset disabled={busy}>
+          {step === 0 && <Section title={t('projectTitle')} help={demo ? t('demoHelp') : t('projectHelp')}>
+            {initialService.mode === 'tauri' && <button className="text-button" onClick={() => { resetSource(); setPreview(!preview); }}>{demo ? t('returnLocal') : t('tryDemo')}</button>}
+            <label className="field"><span>{demo ? t('demoProject') : t('projectLabel')}</span><input value={path} readOnly={demo} onChange={event => { resetSource(); setLocalPath(event.target.value); }} spellCheck={false} /></label>
+            <button className="primary" onClick={inspect} disabled={busy || !path.trim()}>{t('inspect')}</button>
+            {project && <div className={issue ? 'manifest' : 'success-panel'}><strong>{issue ? '!' : '✓'} {project.name}</strong><dl>
               <div><dt>{t('revision')}</dt><dd><code>{project.revision.slice(0, 12)}</code></dd></div>
               <div><dt>{t('flakeLock')}</dt><dd>{project.has_flake ? '✓' : '—'} / {project.has_lock ? '✓' : '—'}</dd></div>
-              <div><dt>{t('lock')}</dt><dd><code>{project.lock_sha256.slice(0, 16)}…</code></dd></div>
-            </dl></div>}
-            {project && <label className="consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{t('consent')}</span></label>}
-            {project && <button className="secondary" onClick={loadProfiles} disabled={!consent || busy}>{t('profiles')}</button>}
-            {profiles.length > 0 && <button className="primary" onClick={next}>{t('continue')}</button>}
+              <div><dt>{t('lock')}</dt><dd><code>{project.lock_sha256 ? project.lock_sha256.slice(0, 16) + '…' : '—'}</code></dd></div>
+            </dl>{issue && <p role="alert">{issue}</p>}</div>}
+            {project && !issue && <label className="consent"><input type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setProfiles([]); setProfile(null); resetOutput(); }} /><span>{demo ? t('demoConsent') : t('consent')}</span></label>}
+            {project && !issue && <button className="secondary" onClick={loadProfiles} disabled={!consent || busy}>{t('profiles')}</button>}
+            {consent && profiles.length > 0 && <button className="primary" onClick={next}>{t('continue')}</button>}
           </Section>}
           {step === 1 && <Section title={t('profiles')} help={t('exportHelp')}>
-            <div className="profile-grid">{profiles.map(item => <button key={item.id} className={'profile-card ' + (profile?.id === item.id ? 'selected' : '')} onClick={() => setProfile(item)} aria-pressed={profile?.id === item.id}><span className="arch">{item.architecture}</span><strong>{item.name}</strong><span>{profileDescription(item.id)}</span><small>{item.kind === 'sd_card' ? t('directCard') : t('installerCard')}</small></button>)}</div>
+            <div className="profile-grid">{profiles.map(item => <button key={item.id} className={'profile-card ' + (profile?.id === item.id ? 'selected' : '')} onClick={() => { resetOutput(); setProfile(item); }} aria-pressed={profile?.id === item.id}><span className="arch">{item.architecture} · {item.encoding}</span><strong>{item.name}</strong><span>{profileDescription(item)}</span><code>{item.target_attribute}</code><small>{item.kind === 'sd_card' ? t('directCard') : t('installerCard')}</small></button>)}</div>
             <Nav onBack={() => setStep(0)} onNext={() => setStep(2)} nextLabel={t('continue')} disabled={!profile} t={t} />
           </Section>}
           {step === 2 && <Section title={t('exportTitle')} help={t('exportHelp')}>
-            <label className="consent"><input type="checkbox" checked={synthetic} onChange={event => setSynthetic(event.target.checked)} /><span>{t('syntheticMode')}</span></label>
-            <div className="warning"><span aria-hidden="true">!</span><div><strong>{synthetic ? t('syntheticOnly') : t('realBuildWarning')}</strong><p>{profile?.name} · {profile?.target_attribute}</p></div></div>
-            <button className="primary" onClick={build} disabled={busy}>{busy ? t('building') : t('build')}</button>
+            <div className="warning"><span aria-hidden="true">!</span><div><strong>{demo ? t('syntheticOnly') : t('realBuildWarning')}</strong><p>{project?.name} · {project?.revision.slice(0, 12)}</p><p>{profile?.name} · {profile?.target_attribute}</p></div></div>
+            <button className="primary" onClick={build} disabled={busy || !consent}>{building ? (demo ? t('building') : t('nixBuilding')) : t('build')}</button>
             {manifest && <article className="manifest"><h3>{t('manifest')} · {manifest.profile_name}</h3><dl>
-              <div><dt>{t('builder')}</dt><dd>{manifest.builder}</dd></div>
+              <div><dt>{t('builder')}</dt><dd>{manifest.builder} {manifest.nix_version}</dd></div>
+              <div><dt>{t('revision')}</dt><dd><code>{manifest.source_revision}</code></dd></div>
               <div><dt>{t('rawSize')}</dt><dd>{manifest.size_bytes.toLocaleString()} {t('bytes')}</dd></div>
               <div><dt>{t('imageHash')}</dt><dd><code className="hash">{manifest.sha256}</code></dd></div>
-              {location && <div><dt>{t('localExport')}</dt><dd><code>{location.image_path}</code><br /><code>{location.manifest_path}</code><small>{t('localOnly')}</small></dd></div>}
+              {location && <div><dt>{t('localExport')}</dt><dd><code className="path">{location.image_path}</code><code className="path">{location.manifest_path}</code><small>{t('localOnly')}</small></dd></div>}
             </dl></article>}
-            <Nav onBack={() => setStep(1)} onNext={next} nextLabel={t('continue')} disabled={!manifest} t={t} />
+            {location && manifest?.builder === 'nix' && manifest.profile_kind === 'sd_card' && manifest.architecture === 'aarch64' && service.openImager && <>
+              <p>{t('imagerHelp')}</p>
+              <button className="primary" onClick={openImager}>{busy ? t('checkingImage') : t('openImager')}</button>
+              {imagerRequested && <p role="status">{t('imagerRequested')}</p>}
+            </>}
+            <Nav onBack={() => { resetOutput(); setStep(1); }} onNext={demo ? next : undefined} nextLabel={t('continue')} disabled={!manifest} t={t} />
           </Section>}
-          {step === 3 && <Section title={t('supportTitle')} help={t('supportHelp')}>
-            <div className="intention-switch"><button className={intention === 'direct' ? 'active' : ''} onClick={() => setIntention('direct')}>{t('directCard')}</button><button className={intention === 'installer' ? 'active' : ''} onClick={() => setIntention('installer')}>{t('installerCard')}</button></div>
+          {demo && step === 3 && <Section title={t('supportTitle')} help={t('supportHelp')}>
             <button className="secondary" onClick={loadDevices}>↻ {t('refresh')}</button>
             <div className="device-list">{inventory?.devices.map(device => {
               const eligibility = inventory.eligibility.find(item => item.device_id === device.identity.id);
@@ -202,9 +271,9 @@ export default function App({ service = defaultService }: AppProps) {
             {plan && <div className="confirmation-panel"><h3>{t('confirmation')}</h3><p>{t('confirmHelp')}</p><code>EFFACER {plan.plan_id}</code><label className="field"><span>{t('confirmation')}</span><input value={phrase} onChange={event => setPhrase(event.target.value)} autoComplete="off" /></label><button className="danger" onClick={flash} disabled={busy || !phrase}>{busy ? t('flashing') : t('flash')}</button></div>}
             <button className="text-button" onClick={swap}>⇄ {t('exchange')}</button>
             {copyReport && <div className="success-panel" role="status"><strong>✓ {t('copied')}</strong><p>{copyReport.bytes_verified} {t('bytes')} · SHA-256 {copyReport.sha256.slice(0, 16)}…</p></div>}
-            <Nav onBack={() => setStep(2)} onNext={() => { setIntention('installer'); setPlan(null); setPhrase(''); setSecondPhrase(''); setStep(4); void prepareBundle(); }} nextLabel={t('continue')} disabled={!copyReport && intention === 'direct'} t={t} />
+            <Nav onBack={() => setStep(2)} onNext={profile?.kind === 'installer' ? () => { selectDevice(''); setStep(4); void prepareBundle(); } : undefined} nextLabel={t('continue')} disabled={!copyReport} t={t} />
           </Section>}
-          {step === 4 && <Section title={t('installTitle')} help={t('installHelp')}>
+          {demo && step === 4 && <Section title={t('installTitle')} help={t('installHelp')}>
             {!bundle && <button className="primary" onClick={prepareBundle}>{t('prepareBundle')}</button>}
             {bundle && <div className={bundle.complete ? 'success-panel' : 'warning'}><strong>{bundle.complete ? '✓ ' + t('bundleComplete') : t('bundleIncomplete')}</strong><p>{bundle.components.join(' · ')}</p></div>}
             {bundle?.complete && <>
@@ -221,14 +290,22 @@ export default function App({ service = defaultService }: AppProps) {
               </div>}
             </>}
             {installReport && <div className="success-panel" role="status"><strong>✓ {t('installReadback')}</strong><p>{installReport.bytes_written} {t('bytes')}</p><p role="note">◌ {t('rebootUnknown')} : <code>reboot_observed={String(installReport.reboot_observed)}</code> · <code>simulation={String(installReport.simulation)}</code></p></div>}
-            <Nav onBack={() => setStep(3)} t={t} />
+            <Nav onBack={() => { selectDevice(''); setBundle(null); setStep(3); }} t={t} />
           </Section>}
-          {error && <div className="error-banner" role="alert"><strong>{t('operationRefused')} · {error}</strong><span>{t('recovery')}</span>{diagnostic && <pre aria-label={t('diagnostic')}>{JSON.stringify(diagnostic, null, 2)}</pre>}</div>}
+          </fieldset>
+          {building && !demo && service.cancelBuild && <button className="secondary" onClick={cancel} disabled={cancelling}>{cancelling ? t('cancelling') : t('cancel')}</button>}
+          {error && <div className="error-banner" role="alert"><strong>{t('operationRefused')} · {error}</strong><span>{t(recovery[error] ?? 'recovery')}</span>{diagnostic && <pre aria-label={t('diagnostic')}>{JSON.stringify(diagnostic, null, 2)}</pre>}</div>}
         </section>
       </main>
     </div>
   );
 }
+
+const recovery: Record<string, MessageKey> = {
+  invalid_project: 'projectHelp', consent_required: 'reinspect', builder_unavailable: 'installNix',
+  build_failed: 'checkNix', ambiguous_output: 'checkOutput', cancelled: 'cancelled',
+  unsupported: 'imagerUnavailable', verification_failed: 'invalidImage', cancel_failed: 'cancelFailed',
+};
 
 function Section({ title, help, children }: { title: string; help: string; children: ReactNode }) {
   return <div className="section"><header className="section-header"><p className="eyebrow">NIXFLASH / WORKFLOW</p><h2>{title}</h2><p>{help}</p></header>{children}</div>;

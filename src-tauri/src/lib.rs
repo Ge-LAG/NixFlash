@@ -10,17 +10,28 @@ pub use engine::{
 pub fn run() {
     use tauri::Manager;
 
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if !matches!(std::fs::metadata("/proc/self"), Ok(info) if info.uid() != 0) {
+            eprintln!("Lancez NixFlash depuis votre session utilisateur, sans sudo.");
+            return;
+        }
+    }
+
     tauri::Builder::default()
         .setup(|app| {
             let root = app.path().app_data_dir()?;
             let engine = Engine::new(root)?;
-            app.manage(engine);
+            app.manage(std::sync::Arc::new(engine));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::inspect_project,
             commands::list_profiles,
             commands::build_and_export,
+            commands::cancel_build,
+            commands::open_imager,
             commands::list_devices,
             commands::create_write_plan,
             commands::confirm_plan,

@@ -1,6 +1,8 @@
+#![cfg(unix)]
+
 use nixflash_core::{
-    inspect_project, BuildRequest, BuilderKind, Consent, CoreError, ImageBuilder, NixBuilder,
-    ProjectSnapshot,
+    export_image, inspect_project, BuildRequest, BuilderKind, Consent, CoreError, ImageBuilder,
+    NixBuilder, ProjectSnapshot, SyntheticBuilder,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -136,12 +138,14 @@ printf '%s' '[{{"outputs":{{"out":"{}"}}}}]'
         "build",
         "--json",
         "--no-update-lock-file",
+        "--no-write-lock-file",
         "accept-flake-config",
-        ".#packages.aarch64-linux.sd-hdmi",
+        "path:.#packages.aarch64-linux.sd-hdmi",
     ] {
         assert!(args.contains(expected), "argument absent: {}", expected);
     }
     let environment = fs::read_to_string(env_log).unwrap();
+    assert!(environment.contains("/run/current-system/sw/bin"));
     assert!(environment.contains(&format!("HOME={}", workspace.join("home").display())));
     for forbidden in [
         "NIXFLASH_TEST_SECRET",
@@ -155,6 +159,118 @@ printf '%s' '[{{"outputs":{{"out":"{}"}}}}]'
         inspect_project(&root).unwrap().lock_sha256,
         request(&root, &workspace).snapshot.lock_sha256
     );
+}
+
+#[test]
+fn committed_modules_and_single_nixos_sd_image_are_used() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    project(&root);
+    let config_file = root.join("nixflash.toml");
+    let config = fs::read_to_string(&config_file).unwrap();
+    fs::write(config_file, config.replace("\"raw\"", "\"zstd\"")).unwrap();
+    fs::create_dir(root.join("modules")).unwrap();
+    fs::write(root.join(".gitignore"), "private/\n").unwrap();
+    fs::write(root.join(".gitattributes"), "modules/* export-ignore\n").unwrap();
+    let module = root.join("modules/desktop.nix");
+    fs::write(&module, "committed").unwrap();
+    for args in [
+        vec!["add", "."],
+        vec!["commit", "-q", "-m", "modules"],
+        vec!["update-index", "--assume-unchanged", "modules/desktop.nix"],
+    ] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    fs::write(module, "local checkout").unwrap();
+    fs::create_dir(root.join("private")).unwrap();
+    fs::write(root.join("private/ignored"), "local only").unwrap();
+    let workspace = temp.path().join("workspace");
+    fs::create_dir(&workspace).unwrap();
+    let output = temp.path().join("derivation.img.zst");
+    fs::create_dir_all(output.join("sd-image")).unwrap();
+    fs::create_dir(output.join("nix-support")).unwrap();
+    let image = output.join("sd-image/pi.img.zst");
+    let raw = vec![3; 8192];
+    fs::write(&image, zstd::stream::encode_all(&raw[..], 3).unwrap()).unwrap();
+    let program = temp.path().join("fake-nix");
+    fake_nix(
+        &program,
+        &format!(
+            r#"if [ "$1" = "--version" ]; then
+  echo 'nix (Nix) 2.35.6'
+  exit 0
+fi
+set -e
+test ! -e .git
+test ! -e private
+test "$(cat modules/desktop.nix)" = committed
+printf '%s' '[{{"drvPath":"/nix/store/example.drv","outputs":{{"out":"{}"}}}}]'
+"#,
+            output.display()
+        ),
+    );
+    let cancel = AtomicBool::new(false);
+    let built = NixBuilder::with_program(program)
+        .build(&request(&root, &workspace), &cancel)
+        .unwrap();
+    assert_eq!(built.path, image);
+    let exported = export_image(&built, temp.path(), &cancel).unwrap();
+    assert_eq!(fs::read(exported.image_path).unwrap(), raw);
+}
+
+#[test]
+fn undeclared_attributes_do_not_reach_nix() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    project(&root);
+    let workspace = tempfile::tempdir().unwrap();
+    let mut request = request(&root, workspace.path());
+    request.profile.target_attribute = "packages.aarch64-linux.other".into();
+    let cancel = AtomicBool::new(false);
+    let builder = NixBuilder::with_program(temp.path().join("never-run"));
+    assert!(matches!(
+        builder.build(&request, &cancel),
+        Err(CoreError::ConsentRequired)
+    ));
+    assert!(matches!(
+        SyntheticBuilder::default().build(&request, &cancel),
+        Err(CoreError::ConsentRequired)
+    ));
+    request.snapshot.profiles[0] = request.profile.clone();
+    assert!(matches!(
+        builder.build(&request, &cancel),
+        Err(CoreError::ConsentRequired)
+    ));
+}
+
+#[test]
+fn committed_symlink_is_refused_before_nix() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    project(&root);
+    std::os::unix::fs::symlink("../outside", root.join("module.nix")).unwrap();
+    for args in [vec!["add", "."], vec!["commit", "-q", "-m", "symlink"]] {
+        assert!(Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let workspace = tempfile::tempdir().unwrap();
+    let request = request(&root, workspace.path());
+    assert!(matches!(
+        NixBuilder::with_program(temp.path().join("never-run"))
+            .build(&request, &AtomicBool::new(false)),
+        Err(CoreError::InvalidProject(_))
+    ));
 }
 
 #[test]

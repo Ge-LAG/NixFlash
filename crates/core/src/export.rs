@@ -149,8 +149,7 @@ mod tests {
     fn built(encoding: ImageEncoding) -> (tempfile::TempDir, tempfile::TempDir, BuiltImage) {
         let (project_temp, root) = fixture();
         let snapshot = inspect_project(&root).unwrap();
-        let mut profile = snapshot.profiles[0].clone();
-        profile.encoding = encoding;
+        let profile = snapshot.profiles[0].clone();
         let consent = Consent {
             source_revision: snapshot.revision.clone(),
             lock_sha256: snapshot.lock_sha256.clone(),
@@ -163,9 +162,17 @@ mod tests {
             consent,
             workspace: workspace.path().to_path_buf(),
         };
-        let built = SyntheticBuilder { size_bytes: 16384 }
+        let mut built = SyntheticBuilder { size_bytes: 16384 }
             .build(&request, &AtomicBool::new(false))
             .unwrap();
+        if encoding == ImageEncoding::Zstd {
+            // Exercise the same raw stream in two encodings without changing
+            // the repository or forging a profile in the build request.
+            let data = fs::read(&built.path).unwrap();
+            built.path.set_extension("img.zst");
+            built.profile.encoding = encoding;
+            fs::write(&built.path, zstd::stream::encode_all(&data[..], 3).unwrap()).unwrap();
+        }
         (project_temp, workspace, built)
     }
 

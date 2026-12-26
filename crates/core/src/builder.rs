@@ -1,4 +1,4 @@
-use crate::project::{freeze_project, verify_unchanged};
+use crate::project::{freeze_project, verify_unchanged, TOOL_PATH};
 use crate::{
     validate_consent, BuilderKind, BuiltImage, Consent, CoreError, ImageEncoding, Profile,
     ProjectSnapshot,
@@ -6,7 +6,7 @@ use crate::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,6 +19,16 @@ pub struct BuildRequest {
     pub profile: Profile,
     pub consent: Consent,
     pub workspace: PathBuf,
+}
+
+impl BuildRequest {
+    fn validate(&self) -> Result<(), CoreError> {
+        validate_consent(&self.snapshot, &self.consent)?;
+        if !self.snapshot.profiles.contains(&self.profile) {
+            return Err(CoreError::ConsentRequired);
+        }
+        Ok(())
+    }
 }
 
 pub trait ImageBuilder: Send + Sync {
@@ -47,7 +57,7 @@ impl NixBuilder {
         let mut command = Command::new(&self.program);
         command
             .env_clear()
-            .env("PATH", "/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin")
+            .env("PATH", TOOL_PATH)
             .env("HOME", home)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("NIX_CONFIG", "accept-flake-config = false");
@@ -57,24 +67,20 @@ impl NixBuilder {
         command
     }
 
-    fn version(&self, home: &Path) -> Result<String, CoreError> {
-        let output = self
-            .command(home)
-            .arg("--version")
-            .output()
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    CoreError::BuilderUnavailable("nix est absent du PATH restreint".into())
-                } else {
-                    CoreError::Io(error)
-                }
-            })?;
-        if !output.status.success() {
+    fn version(&self, home: &Path, cancel: &AtomicBool) -> Result<String, CoreError> {
+        let (status, stdout, _) = run_cancellable(self.command(home).arg("--version"), cancel)?;
+        let version = String::from_utf8_lossy(&stdout);
+        let version = version.trim();
+        if !status.success()
+            || !version.starts_with("nix ")
+            || version.len() > 128
+            || version.contains(char::is_control)
+        {
             return Err(CoreError::BuilderUnavailable(
                 "nix --version a échoué".into(),
             ));
         }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+        Ok(version.to_owned())
     }
 }
 
@@ -83,11 +89,111 @@ struct NixResult {
     outputs: BTreeMap<String, serde_json::Value>,
 }
 
+fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreError> {
+    let results: Vec<NixResult> =
+        serde_json::from_slice(json).map_err(|_| CoreError::Nix("réponse JSON invalide".into()))?;
+    let [result] = results.as_slice() else {
+        return Err(CoreError::AmbiguousOutput);
+    };
+    if result.outputs.len() != 1 {
+        return Err(CoreError::AmbiguousOutput);
+    }
+    let output = result
+        .outputs
+        .values()
+        .next()
+        .and_then(serde_json::Value::as_str)
+        .map(Path::new)
+        .ok_or(CoreError::AmbiguousOutput)?;
+    if !output.is_absolute() || output.canonicalize()? != output {
+        return Err(CoreError::AmbiguousOutput);
+    }
+    let metadata = fs::symlink_metadata(output)?;
+    let image = if metadata.is_file() {
+        output.to_path_buf()
+    } else if metadata.is_dir() {
+        // NixOS sdImage returns a derivation directory with nix-support/ and
+        // sd-image/. Never walk recursively or follow links to other outputs.
+        let directory = output.join("sd-image");
+        if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) {
+            return Err(CoreError::AmbiguousOutput);
+        }
+        let mut candidate = None;
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                return Err(CoreError::AmbiguousOutput);
+            }
+            let name = entry.file_name();
+            let name = name.to_str().ok_or(CoreError::AmbiguousOutput)?;
+            if (name.ends_with(".img") || name.ends_with(".img.zst"))
+                && candidate.replace(entry.path()).is_some()
+            {
+                return Err(CoreError::AmbiguousOutput);
+            }
+        }
+        candidate.ok_or(CoreError::AmbiguousOutput)?
+    } else {
+        return Err(CoreError::AmbiguousOutput);
+    };
+    let suffix = match encoding {
+        ImageEncoding::Raw => ".img",
+        ImageEncoding::Zstd => ".img.zst",
+    };
+    if !image
+        .file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.ends_with(suffix))
+    {
+        return Err(CoreError::AmbiguousOutput);
+    }
+    Ok(image)
+}
+
+// Keep only the tail of stderr. Always drain both pipes, including after
+// overflow, to avoid blocking a builder that emits a long dependency log.
+fn diagnostic_tail(mut reader: impl Read) -> io::Result<Vec<u8>> {
+    const LIMIT: usize = 32 * 1024;
+    let mut tail = Vec::with_capacity(LIMIT);
+    let mut buffer = [0; 8192];
+    loop {
+        let len = reader.read(&mut buffer)?;
+        if len == 0 {
+            return Ok(tail);
+        }
+        tail.drain(..(tail.len() + len).saturating_sub(LIMIT));
+        tail.extend_from_slice(&buffer[..len]);
+    }
+}
+
+fn build_failure(code: Option<i32>, stderr: &[u8]) -> CoreError {
+    // stderr can include arbitrary project data, file contents and tokens.
+    let stderr = String::from_utf8_lossy(stderr);
+    let detail = if stderr.contains("aarch64-linux") && stderr.contains("is required") {
+        "vérifier le constructeur ARM64 ou l’émulation"
+    } else if stderr.contains("No space left on device") {
+        "espace disque insuffisant"
+    } else if stderr.contains("lock file") || stderr.contains("flake.lock") {
+        "vérifier le verrou de la flake"
+    } else if stderr.contains("does not provide attribute") {
+        "vérifier l’attribut du profil"
+    } else if stderr.contains("unable to download") {
+        "vérifier la connexion et les caches Nix"
+    } else {
+        "vérifier la configuration et le constructeur Nix"
+    };
+    CoreError::Nix(format!("code {} — {detail}", code.unwrap_or(-1)))
+}
+
 fn run_cancellable(
     command: &mut Command,
     cancel: &AtomicBool,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), CoreError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(CoreError::Cancelled);
+    }
     let mut child = command
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -99,21 +205,19 @@ fn run_cancellable(
             }
         })?;
     let mut stdout = child.stdout.take().expect("stdout piped");
-    let mut stderr = child.stderr.take().expect("stderr piped");
+    let stderr = child.stderr.take().expect("stderr piped");
+    const MAX_JSON: u64 = 1024 * 1024;
     let out_thread = thread::spawn(move || {
         let mut data = Vec::new();
-        stdout.read_to_end(&mut data).map(|_| data)
+        stdout.by_ref().take(MAX_JSON + 1).read_to_end(&mut data)?;
+        io::copy(&mut stdout, &mut io::sink())?;
+        Ok::<_, io::Error>(data)
     });
-    let err_thread = thread::spawn(move || {
-        let mut data = Vec::new();
-        stderr.read_to_end(&mut data).map(|_| data)
-    });
+    let err_thread = thread::spawn(move || diagnostic_tail(stderr));
     let status = loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
-            let _ = out_thread.join();
-            let _ = err_thread.join();
             return Err(CoreError::Cancelled);
         }
         if let Some(status) = child.try_wait()? {
@@ -127,12 +231,15 @@ fn run_cancellable(
     let stderr = err_thread
         .join()
         .map_err(|_| CoreError::Nix("lecture stderr impossible".into()))??;
+    if stdout.len() as u64 > MAX_JSON {
+        return Err(CoreError::Nix("sortie Nix trop volumineuse".into()));
+    }
     Ok((status, stdout, stderr))
 }
 
 impl ImageBuilder for NixBuilder {
     fn build(&self, request: &BuildRequest, cancel: &AtomicBool) -> Result<BuiltImage, CoreError> {
-        validate_consent(&request.snapshot, &request.consent)?;
+        request.validate()?;
         if cancel.load(Ordering::Relaxed) {
             return Err(CoreError::Cancelled);
         }
@@ -142,13 +249,14 @@ impl ImageBuilder for NixBuilder {
                 "espace de travail privé requis".into(),
             ));
         }
-        let source = request.workspace.join("source");
-        let home = request.workspace.join("home");
-        let out = request.workspace.join("out");
+        let workspace = request.workspace.canonicalize()?;
+        let source = workspace.join("source");
+        let home = workspace.join("home");
+        let out = workspace.join("out");
         fs::create_dir(&home)?;
         fs::create_dir(&out)?;
         freeze_project(&request.snapshot, &request.consent, &source)?;
-        let nix_version = self.version(&home)?;
+        let nix_version = self.version(&home, cancel)?;
         let output_path = out.join("image");
         let mut command = self.command(&home);
         command
@@ -160,52 +268,20 @@ impl ImageBuilder for NixBuilder {
             .arg("build")
             .arg("--json")
             .arg("--no-update-lock-file")
+            .arg("--no-write-lock-file")
             .arg("--option")
             .arg("accept-flake-config")
             .arg("false")
             .arg("--out-link")
             .arg(&output_path)
-            .arg(format!(".#{}", request.profile.target_attribute));
+            .arg(format!("path:.#{}", request.profile.target_attribute));
         let (status, stdout, stderr) = run_cancellable(&mut command, cancel)?;
         if !status.success() {
-            let detail = String::from_utf8_lossy(&stderr)
-                .chars()
-                .take(8000)
-                .collect::<String>();
-            return Err(CoreError::Nix(format!(
-                "code {}: {}",
-                status.code().unwrap_or(-1),
-                detail
-            )));
+            return Err(build_failure(status.code(), &stderr));
         }
         verify_unchanged(&request.snapshot)?;
-        let results: Vec<NixResult> = serde_json::from_slice(&stdout)?;
-        let paths: Vec<PathBuf> = results
-            .iter()
-            .flat_map(|result| result.outputs.values())
-            .filter_map(|value| value.as_str().map(PathBuf::from))
-            .collect();
-        if paths.len() != 1 {
-            return Err(CoreError::AmbiguousOutput);
-        }
-        let original = &paths[0];
-        let metadata = fs::symlink_metadata(original)?;
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(CoreError::AmbiguousOutput);
-        }
-        let name = original
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
-        let extension_matches = match request.profile.encoding {
-            ImageEncoding::Raw => name.ends_with(".img") && !name.ends_with(".img.zst"),
-            ImageEncoding::Zstd => name.ends_with(".img.zst"),
-        };
-        if !extension_matches {
-            return Err(CoreError::AmbiguousOutput);
-        }
         Ok(BuiltImage {
-            path: original.canonicalize()?,
+            path: resolve_image(&stdout, request.profile.encoding)?,
             profile: request.profile.clone(),
             source_revision: request.snapshot.revision.clone(),
             lock_sha256: request.snapshot.lock_sha256.clone(),
@@ -230,7 +306,7 @@ impl Default for SyntheticBuilder {
 
 impl ImageBuilder for SyntheticBuilder {
     fn build(&self, request: &BuildRequest, cancel: &AtomicBool) -> Result<BuiltImage, CoreError> {
-        validate_consent(&request.snapshot, &request.consent)?;
+        request.validate()?;
         if cancel.load(Ordering::Relaxed) || self.size_bytes < 4096 {
             return Err(if cancel.load(Ordering::Relaxed) {
                 CoreError::Cancelled
@@ -244,6 +320,7 @@ impl ImageBuilder for SyntheticBuilder {
                 "espace de travail privé requis".into(),
             ));
         }
+        verify_unchanged(&request.snapshot)?;
         let header = format!(
             "NIXFLASH SYNTHETIC IMAGE — NOT BOOTABLE\nprofile={}\nrevision={}\nlock={}\n",
             request.profile.id, request.snapshot.revision, request.snapshot.lock_sha256
@@ -287,6 +364,61 @@ mod tests {
     use super::*;
     use crate::inspect_project;
     use crate::project::tests::fixture;
+
+    #[test]
+    fn sd_image_requires_one_unambiguous_regular_file() {
+        let output = tempfile::tempdir().unwrap();
+        let root = output.path().canonicalize().unwrap();
+        let json = serde_json::to_vec(&serde_json::json!([{"outputs": {"out": root}}])).unwrap();
+        let directory = root.join("sd-image");
+        fs::create_dir(&directory).unwrap();
+        let rejected = || {
+            assert!(matches!(
+                resolve_image(&json, ImageEncoding::Zstd),
+                Err(CoreError::AmbiguousOutput)
+            ))
+        };
+        rejected();
+        let image = directory.join("one.img.zst");
+        fs::write(&image, "test").unwrap();
+        assert_eq!(resolve_image(&json, ImageEncoding::Zstd).unwrap(), image);
+        assert!(matches!(
+            resolve_image(&json, ImageEncoding::Raw),
+            Err(CoreError::AmbiguousOutput)
+        ));
+        let extra = directory.join("two.img");
+        fs::write(&extra, "test").unwrap();
+        rejected();
+        let ambiguous =
+            serde_json::to_vec(&serde_json::json!([{"outputs": {"out": image, "other": null}}]))
+                .unwrap();
+        assert!(matches!(
+            resolve_image(&ambiguous, ImageEncoding::Zstd),
+            Err(CoreError::AmbiguousOutput)
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            fs::remove_file(extra).unwrap();
+            fs::rename(&image, root.join("outside")).unwrap();
+            symlink("../outside", &image).unwrap();
+            rejected();
+            fs::rename(&directory, root.join("elsewhere")).unwrap();
+            symlink("elsewhere", &directory).unwrap();
+            rejected();
+        }
+    }
+
+    #[test]
+    fn long_logs_are_bounded_and_only_static_diagnostics_escape() {
+        let mut log = vec![b'x'; 200_000];
+        log.extend_from_slice(b"token=secret No space left on device");
+        let tail = diagnostic_tail(&log[..]).unwrap();
+        assert_eq!(tail.len(), 32 * 1024);
+        let message = build_failure(Some(1), &tail).to_string();
+        assert!(message.contains("espace disque"));
+        assert!(!message.contains("secret"));
+    }
 
     #[test]
     fn synthetic_build_is_deterministic_and_explicit() {

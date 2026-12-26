@@ -83,7 +83,9 @@ export interface NixFlashService {
   readonly mode: 'demo' | 'tauri';
   inspectProject(path: string): Promise<ProjectSnapshot>;
   listProfiles(path: string, consent: boolean, revision: string, lockSha256: string): Promise<Profile[]>;
-  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, synthetic: boolean): Promise<ImageManifest>;
+  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string): Promise<ImageManifest>;
+  cancelBuild?(): Promise<void>;
+  openImager?(manifest: ImageManifest): Promise<void>;
   exportLocation(manifest: ImageManifest): Promise<ExportLocation>;
   listDevices(): Promise<Inventory>;
   createWritePlan(deviceId: string, manifest: ImageManifest): Promise<WritePlan>;

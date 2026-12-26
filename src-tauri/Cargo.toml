@@ -15,6 +15,7 @@ path = "src/main.rs"
 [features]
 default = []
 desktop = ["dep:tauri", "dep:tauri-build"]
+custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [dependencies]
 nixflash-core.workspace = true
