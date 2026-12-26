@@ -1,0 +1,34 @@
+[package]
+name = "nixflash-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "nixflash_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "nixflash-desktop"
+path = "src/main.rs"
+
+[features]
+default = []
+desktop = ["dep:tauri", "dep:tauri-build"]
+custom-protocol = ["desktop", "tauri/custom-protocol"]
+
+[dependencies]
+nixflash-core.workspace = true
+nixflash-device.workspace = true
+nixflash-installer.workspace = true
+serde.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tauri = { workspace = true, optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [], optional = true }
+
+[dev-dependencies]
+sha2.workspace = true
+hex.workspace = true

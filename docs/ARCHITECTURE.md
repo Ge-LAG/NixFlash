@@ -1,6 +1,19 @@
-# Architecture proposée
+# Architecture de NixFlash
 
-La première version vise un moteur Rust partagé entre une commande locale et une fenêtre Tauri. Ce choix reste à confirmer par la maquette. La fenêtre présente les intentions et les résultats. Le moteur vérifie chaque transition, y compris si elle est demandée directement par la commande locale.
+> **État au 25 décembre 2026.** La stack Rust/Tauri 2/React est confirmée. L’implémentation et les preuves du MVP virtuel sont décrites dans [docs/MVP.md](MVP.md) ; les sections suivantes conservent la cible produit et ne constituent pas une qualification matérielle.
+
+La première version vise un moteur Rust partagé entre une commande locale et une fenêtre Tauri. La fenêtre présente les intentions et les résultats. Le moteur vérifie chaque transition, y compris si elle est demandée directement par la commande locale.
+
+## Modules du MVP
+
+| Module | Responsabilité |
+| --- | --- |
+| `crates/core` | Source figée, consentement, construction, export, manifeste et diagnostic |
+| `crates/device` | Inventaire, protections, plans, disques virtuels, copie et relecture |
+| `crates/installer` | Bundle, double confirmation, témoins et récupération |
+| `crates/cli` | Commandes locales et démonstration virtuelle |
+| `src-tauri` | État local, commandes et fenêtre native |
+| `ui` | Parcours React bilingue et accessible |
 
 ## 1. De la source à l’image
 

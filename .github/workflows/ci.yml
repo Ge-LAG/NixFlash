@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rust format
+        run: cargo fmt --all -- --check
+      - name: Rust lints
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Rust tests
+        run: cargo test --locked --workspace
+      - name: Frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Frontend typecheck
+        run: npm run check
+      - name: Frontend tests
+        run: npm test -- --reporter=dot
+      - name: Frontend build
+        run: npm run build
+      - name: Public plan
+        run: python scripts/verifier_plan.py
+      - name: Python tests
+        run: python -m unittest discover -s tests -v
+      - name: Diff hygiene
+        run: |
+          bash -n scripts/pi.sh
+          git diff --check
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Linux build dependencies on the disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev nix-bin
+      - name: Generate the bundled frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Check native Tauri with bundled assets
+        run: cargo check --locked -p nixflash-desktop --features desktop,custom-protocol
+      - name: Smoke test local Git and Nix with an offline test derivation
+        run: |
+          # Only on this ephemeral VM. No external inputs, no desktop and no disk device.
+          sudo mkdir -p /etc/nix
+          printf '%s\n' 'sandbox = false' 'substituters =' 'build-users-group =' | sudo tee /etc/nix/nix.conf
+          sudo install -d -o "$USER" -g "$(id -gn)" /nix /nix/store /nix/var /nix/var/nix
+          nix-store --init
+          cargo test --locked -p nixflash-core --test real_nix -- --ignored

@@ -1,0 +1,28 @@
+schema_version = 1
+
+[[profiles]]
+id = "pi5-hdmi"
+name = "Raspberry Pi 5 — HDMI"
+description = "Gabarit ARM64 HDMI non qualifié"
+architecture = "aarch64"
+kind = "sd_card"
+encoding = "raw"
+target_attribute = "packages.aarch64-linux.sd-hdmi"
+
+[[profiles]]
+id = "pi5-tft"
+name = "Raspberry Pi 5 — TFT 3,5"
+description = "Gabarit ARM64 TFT/tactile non qualifié"
+architecture = "aarch64"
+kind = "sd_card"
+encoding = "zstd"
+target_attribute = "packages.aarch64-linux.sd-tft"
+
+[[profiles]]
+id = "pc-uefi-installer"
+name = "PC UEFI x86_64 — installateur"
+description = "Gabarit d’installation hors ligne non qualifié"
+architecture = "x86_64"
+kind = "installer"
+encoding = "zstd"
+target_attribute = "packages.x86_64-linux.installer"

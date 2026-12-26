@@ -1,0 +1,133 @@
+//! Offline smoke test of the actual Git → Nix → NixOS-style output → export path.
+//! Run only on a disposable Linux runner with an isolated, writable Nix store.
+//! The local derivation needs /bin/sh and /bin/mkdir outside the Nix sandbox.
+#![cfg(target_os = "linux")]
+
+use nixflash_core::{
+    export_image, inspect_project, verify_export, BuildRequest, BuilderKind, Consent, ImageBuilder,
+    NixBuilder,
+};
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
+
+#[test]
+#[ignore = "requires a disposable Linux runner with Nix and a sandbox-disabled local store"]
+fn offline_module_to_sd_image() {
+    let system = match std::env::consts::ARCH {
+        "x86_64" => "x86_64-linux",
+        "aarch64" => "aarch64-linux",
+        other => panic!("unsupported test architecture: {other}"),
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("offline project");
+    let workspace = temp.path().join("workspace");
+    let destination = temp.path().join("export");
+    fs::create_dir_all(root.join("modules")).unwrap();
+    fs::create_dir(&workspace).unwrap();
+    fs::create_dir(&destination).unwrap();
+    fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+    fs::write(root.join("ignored.txt"), "not part of the flake").unwrap();
+    fs::write(
+        root.join("modules/payload.nix"),
+        r#""NixFlash offline fixture - not bootable""#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("flake.lock"),
+        r#"{"nodes":{"root":{}},"root":"root","version":7}"#,
+    )
+    .unwrap();
+    // No registry, channel, nixpkgs input, remote cache or network dependency.
+    fs::write(
+        root.join("flake.nix"),
+        r#"{
+  outputs = { self }: {
+    packages.@SYSTEM@.sd =
+      assert !(builtins.pathExists (./. + "/ignored.txt"));
+      assert !(builtins.pathExists (./. + "/.git"));
+      builtins.derivation {
+        name = "nixflash-offline-test";
+        system = "@SYSTEM@";
+        builder = "/bin/sh";
+        preferLocalBuild = true;
+        allowSubstitutes = false;
+        payload = import ./modules/payload.nix;
+        args = [ "-eu" "-c" ''
+          /bin/mkdir -p "$out/sd-image" "$out/nix-support"
+          printf '%s' "$payload" > "$out/sd-image/offline.img"
+        '' ];
+      };
+  };
+}
+"#
+        .replace("@SYSTEM@", system),
+    )
+    .unwrap();
+    fs::write(
+        root.join("nixflash.toml"),
+        format!(
+            r#"schema_version = 1
+[[profiles]]
+id = "offline"
+name = "Offline"
+description = "Non-bootable test data"
+architecture = "{}"
+kind = "sd_card"
+encoding = "raw"
+target_attribute = "packages.{system}.sd"
+"#,
+            std::env::consts::ARCH
+        ),
+    )
+    .unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec!["add", "."],
+        vec!["commit", "-q", "-m", "offline fixture"],
+    ] {
+        assert!(Command::new("git")
+            .current_dir(&root)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "user.name=Tests",
+                "-c",
+                "user.email=tests@example.invalid"
+            ])
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+
+    let snapshot = inspect_project(&root).unwrap();
+    let request = BuildRequest {
+        profile: snapshot.profiles[0].clone(),
+        consent: Consent {
+            source_revision: snapshot.revision.clone(),
+            lock_sha256: snapshot.lock_sha256.clone(),
+            accepted: true,
+        },
+        snapshot,
+        workspace,
+    };
+    let cancel = AtomicBool::new(false);
+    let built = NixBuilder::default().build(&request, &cancel).unwrap();
+    assert_eq!(built.builder, BuilderKind::Nix);
+    assert!(built.path.ends_with("sd-image/offline.img"));
+    let exported = export_image(&built, &destination, &cancel).unwrap();
+    let manifest = verify_export(&exported.image_path, &exported.manifest_path).unwrap();
+    assert_eq!(manifest.source_revision, request.snapshot.revision);
+    assert_eq!(manifest.lock_sha256, request.snapshot.lock_sha256);
+    assert_eq!(manifest.target_attribute, request.profile.target_attribute);
+    assert_eq!(manifest.builder, BuilderKind::Nix);
+    assert_eq!(
+        fs::read(exported.image_path).unwrap(),
+        b"NixFlash offline fixture - not bootable"
+    );
+    assert!(!inspect_project(&root).unwrap().dirty);
+}

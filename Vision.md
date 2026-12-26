@@ -1,6 +1,6 @@
 # Vision de NixFlash
 
-**Proposition à relire par le responsable produit.** Ce document décrit l'expérience visée. Aucune fonction n'est annoncée comme disponible.
+**Fondations validées par le responsable produit le 25 décembre 2026.** Les fonctions restent des objectifs tant que leurs preuves ne sont pas publiées.
 
 <!-- FONDATIONS:DEBUT -->
 ## Partie A · Fondations
@@ -102,3 +102,5 @@ Hypothèse 3. Proposer d'abord une interface de bureau qui fonctionne avec un cl
 ## Journal des évolutions
 
 <!-- JOURNAL -->
+
+- 2026-12-25 · Partie A et décisions D1–D3 validées. MVP M1–M4 virtuel, images synthétiques acceptées pour les preuves initiales, stack Rust/Tauri 2/React confirmée. Aucun essai sur support physique autorisé.
