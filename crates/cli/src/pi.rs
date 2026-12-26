@@ -1,4 +1,4 @@
-use super::{consent, existing_directory, print_json, AppError, ExportOutput, Result};
+use super::{consent, existing_directory, print_json, ExportOutput, Result};
 use nixflash_core::{
     export_image, imager::prepare_catalog, inspect_project, require_ready, verify_export,
     Architecture, BuildRequest, CoreError, ImageBuilder, NixBuilder, ProfileKind,
@@ -25,6 +25,15 @@ pub(super) fn run(
     imager: bool,
     inspect: bool,
 ) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if std::fs::metadata("/proc/self")?.uid() == 0 {
+            return Err(
+                CoreError::InvalidProject("utiliser un compte sans élévation".into()).into(),
+            );
+        }
+    }
     let snapshot = inspect_project(project)?;
     require_ready(&snapshot)?;
     let profile = snapshot
@@ -93,10 +102,21 @@ pub(super) fn run(
             &exported.manifest,
         )?;
         eprintln!("Catalogue {catalog:?}\nVérifier le profil et la capacité du support. Ignorer la personnalisation Pi OS. Laisser Imager effectuer sa vérification.");
-        let status = Command::new("rpi-imager")
+        let paths = std::env::var_os("PATH").unwrap_or_default();
+        let program = std::env::split_paths(&paths)
+            .filter(|dir| dir.is_absolute())
+            .filter_map(|dir| dir.join("rpi-imager").canonicalize().ok())
+            .find(|bin| {
+                bin.is_file() && (bin.starts_with("/nix/store") || bin.starts_with("/usr/bin"))
+            })
+            .ok_or_else(|| {
+                CoreError::BuilderUnavailable("rpi-imager absent des chemins système".into())
+            })?;
+        let status = Command::new(program)
             .arg("--repo")
             .arg(catalog)
-            .stdout(std::process::Stdio::inherit())
+            .current_dir("/")
+            .stdin(std::process::Stdio::null())
             .status()
             .map_err(|_| {
                 CoreError::BuilderUnavailable(

@@ -2,13 +2,23 @@
 
 **Préparer son système NixOS depuis une configuration déclarative.** NixFlash est un utilitaire de bureau et une CLI qui construisent une image, vérifient ses octets et préparent une carte ou une clé d’installation.
 
-> **État du projet • MVP virtuel 0.1.0, 25 décembre 2026.** Le moteur Rust, la CLI et l’interface Tauri/React sont fonctionnels sur images synthétiques et disques virtuels. Ce n’est pas une version de production : aucune construction Nix réelle, aucun démarrage matériel et aucune écriture sur support physique n’ont été validés. Voir les [preuves et limites](docs/MVP.md).
+> **26 décembre 2026 • Préparation Raspberry Pi 5.** NixFlash peut construire le profil d’un clone Git local, exporter l’image brute, la relire et la proposer à Raspberry Pi Imager. Imager gère le choix de la carte, l’effacement et la vérification physique. Le moteur d’écriture interne reste limité aux fichiers virtuels. La qualification sur matériel reste à faire.
 
 | Je veux… | Support préparé | Où fonctionnera NixOS ? |
 | --- | --- | --- |
 | Conserver une image pour plus tard | Fichier image brut et manifeste SHA-256 | Sur le support qui recevra l’image |
 | Équiper un Raspberry Pi 5 | microSD avec le système complet | Directement sur la carte |
 | Réinstaller un PC UEFI | Clé USB contenant l’installateur et le système choisi | Sur un autre disque, choisi depuis le PC |
+
+## Préparer une microSD depuis un clone local
+
+Sur NixOS, depuis le clone de NixFlash, commencer par inspecter un projet propre contenant `flake.nix`, `flake.lock`, ses modules et `nixflash.toml`. Le premier lancement compile la CLI. Le mode inspection n’évalue pas le projet cible.
+
+```bash
+bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --inspect
+```
+
+Le [guide Raspberry Pi](docs/PI.md) décrit le contrat du flake, le lancement de l’interface native, la construction et le passage à Imager avec `--imager`. Le [bilan technique](docs/AUDIT.md) distingue les contrôles automatiques des essais restant à faire.
 
 ## Essayer le MVP sans Nix et sans périphérique
 

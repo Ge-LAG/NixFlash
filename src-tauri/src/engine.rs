@@ -169,7 +169,7 @@ impl Engine {
             return Err(EngineError::Input);
         }
         Ok(Self {
-            root,
+            root: root.canonicalize()?,
             state: Mutex::new(State::default()),
             build_job: Mutex::new(()),
             cancelled: AtomicBool::new(false),
@@ -245,6 +245,9 @@ impl Engine {
         };
         let exported = export_image(&built, output.path(), cancel)?;
         let manifest = verify_export(&exported.image_path, &exported.manifest_path)?;
+        if manifest != exported.manifest {
+            return Err(CoreError::InvalidManifest.into());
+        }
         if cancel.load(Ordering::Acquire) {
             return Err(CoreError::Cancelled.into());
         }

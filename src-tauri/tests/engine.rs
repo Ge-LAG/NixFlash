@@ -48,6 +48,39 @@ fn hash(path: &Path) -> String {
 }
 
 #[test]
+fn desktop_requires_consent_before_nix_and_rejects_replaced_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let project_path = temp.path().join("project with spaces");
+    project(&project_path);
+    let engine = Engine::new(temp.path().join("engine")).unwrap();
+    let snapshot = engine.inspect_project(&project_path).unwrap();
+    let build = |accepted, synthetic| {
+        engine.build_export(
+            &project_path,
+            "pc-uefi-installer",
+            &snapshot.revision,
+            &snapshot.lock_sha256,
+            accepted,
+            synthetic,
+        )
+    };
+    assert_eq!(
+        build(false, false).unwrap_err().diagnostic().code,
+        "consent_required"
+    );
+    assert_eq!(fs::read_dir(temp.path().join("engine")).unwrap().count(), 0);
+
+    let manifest = build(true, true).unwrap();
+    let location = engine.export_location(&manifest.sha256).unwrap();
+    let original = fs::read_to_string(&location.manifest_path).unwrap();
+    let altered = original.replace("PC UEFI", "Other system");
+    assert_ne!(original, altered);
+    fs::write(&location.manifest_path, altered).unwrap();
+    assert!(engine.verify_stored(&manifest.sha256).is_err());
+    assert!(engine.imager_catalog(&manifest.sha256).is_err());
+}
+
+#[test]
 fn desktop_engine_runs_export_flash_and_double_confirmed_install() {
     let temp = tempfile::tempdir().unwrap();
     let project_path = temp.path().join("project");
