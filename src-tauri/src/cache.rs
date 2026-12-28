@@ -48,8 +48,10 @@ impl Engine {
         validate_consent(&project, &consent)?;
         match request.action.as_str() {
             "list" | "release" | "pin" | "archive" | "verify" | "restore" => {}
+            "inspect_manifest" if !request.file.is_empty() => {}
             "probe" | "protect" => {
-                if !project.profiles.iter().any(|p| p.id == request.profile) {
+                let declared = project.profiles.iter().any(|p| p.id == request.profile);
+                if request.file.is_empty() && !declared {
                     return Err(EngineError::Input);
                 }
             }

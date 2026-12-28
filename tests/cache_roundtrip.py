@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline integration on a disposable runner with a private, empty test store."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,10 @@ with tempfile.TemporaryDirectory() as work:
     repo.mkdir()
     system = platform.machine() + "-linux"
     (repo / "flake.lock").write_text('{"nodes":{"root":{}},"root":"root","version":7}')
-    (repo / "nixflash.toml").write_text('schema_version = 1\n[[profiles]]\nid = "demo"\n')
+    (repo / "nixflash.toml").write_text(
+        f'schema_version = 1\n[[profiles]]\nid = "demo"\narchitecture = "{platform.machine()}"\n'
+        f'kind = "sd_card"\nencoding = "zstd"\ntarget_attribute = "packages.{system}.sd"\n'
+    )
     (repo / "flake.nix").write_text("""{
       outputs = { self }: let
         make = name: text: builtins.derivation {
@@ -74,12 +78,38 @@ with tempfile.TemporaryDirectory() as work:
     assert state["total_bytes"] < sum(e["bytes"] for e in state["entries"])
     assert all(e["shared_bytes"] for e in state["entries"])
     assert cli("probe", "--revision", old)["probe"]["path"] == path
+    # The clone advanced. Discover V1 from its manifest without changing branches.
+    history = home / "old.json"
+    old_meta = dict(format_version=1, builder="nix", sha256="d" * 64, profile_id="demo",
+                    source_revision=old, size_bytes=12345, target_attribute=f"packages.{system}.sd",
+                    profile_kind="sd_card", architecture=platform.machine(), encoding="zstd",
+                    lock_sha256=hashlib.sha256((repo / "flake.lock").read_bytes()).hexdigest())
+    history.write_text(json.dumps(old_meta))
+    origin = cli("inspect_manifest", "--file", history)["origin"]
+    assert origin["revision"] == old
+    pinned = ["--manifest", history, "--confirm", origin["fingerprint"]]
+    assert cli("probe", *pinned)["probe"]["path"] == path
+    assert cli("protect", *pinned)["probe"]["id"] == token
+    history.write_text(json.dumps(dict(old_meta, size_bytes=99)))
+    cli("protect", *pinned, fail=True)
+    history.write_text(json.dumps(dict(old_meta, lock_sha256="b" * 64)))
+    cli("inspect_manifest", "--file", history, fail=True)
     saved = cli("archive", "--id", token)
     archive = Path(saved["created"])
     assert archive.stat().st_mode & 0o077 == 0
     assert Path(saved["key_path"]).stat().st_mode & 0o077 == 0
     assert len(saved["archives"]) == 1
     proof = cli("verify", "--file", archive)["fingerprint"]
+    # Moving an encrypted archive does not move or expose the recovery key.
+    external = home / "external.nfc"
+    external.write_bytes(archive.read_bytes())
+    unpacked = cli("unpack", "--file", external, "--confirm", proof)
+    assert unpacked["path"] == path and unpacked["signing_key"].startswith("nixflash-")
+    key = Path(saved["key_path"])
+    key.rename(home / "key-backup")
+    cli("verify", "--file", archive, fail=True)
+    cli("archive", "--id", token, fail=True)
+    (home / "key-backup").rename(key)
     bad = home / "broken.nfc"
     bad.write_bytes(archive.read_bytes()[:-1])
     cli("verify", "--file", bad, fail=True)
@@ -100,7 +130,7 @@ with tempfile.TemporaryDirectory() as work:
         raise SystemExit("Unexpected fixture path")
     sp.run(["nix-store", "--delete", path], check=True)
     assert not Path(path).exists()
-    restored = cli("restore", "--file", archive, "--confirm", proof)
+    restored = cli("restore", "--file", external, "--confirm", proof)
     assert (Path(path) / "value").read_text().endswith("first")
     assert all(e["protected"] and e["present"] for e in restored["entries"])
     assert git("status", "--porcelain") == ""

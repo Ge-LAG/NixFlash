@@ -25,7 +25,7 @@ PROFILE = r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}"
 STORE = r"/nix/store/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+"
 MAGIC = b"NIXFLASH-CACHE-1\n"
 BLOCK = 1024 * 1024
-ACTIONS = ("list", "probe", "protect", "pin", "release", "archive", "verify", "restore", "unpack")
+ACTIONS = ("inspect_manifest", "list", "probe", "protect", "pin", "release", "archive", "verify", "restore", "unpack")
 SYSTEM = "/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin"
 
 
@@ -136,6 +136,30 @@ def snapshot(repo, rev, lock, dest):
             out.write(git(repo, "cat-file", "blob", oid.decode()))
         target.chmod(0o755 if mode == b"100755" else 0o644)
     require((dest / "flake.nix").is_file() and digest((dest / "flake.lock").read_bytes()) == lock)
+
+
+def inspect_manifest(repo, filename):
+    """Match provenance without executing the flake or reading the multi-GiB disk image."""
+    file = regular(Path(filename))
+    require(file.suffix == ".json" and file.stat().st_size <= 64 * 1024,
+            "Sélectionner un manifeste JSON NixFlash.")
+    raw = file.read_bytes()
+    meta = json.loads(raw)
+    require(meta["format_version"] == 1 and meta["builder"] == "nix"
+            and re.fullmatch(HEX, meta["sha256"]) and type(meta["size_bytes"]) is int
+            and 0 < meta["size_bytes"] < 2 ** 53 and re.fullmatch(REV, meta["source_revision"])
+            and re.fullmatch(PROFILE, meta["profile_id"]), "Manifeste NixFlash incompatible.")
+    rev, lock = revision(repo, meta["source_revision"])
+    profiles = tomllib.loads(git(repo, "cat-file", "blob", rev + ":nixflash.toml").decode())
+    matches = [p for p in profiles["profiles"] if p["id"] == meta["profile_id"]]
+    require(lock == meta["lock_sha256"] and profiles["schema_version"] == 1 and len(matches) == 1
+            and matches[0]["target_attribute"] == meta["target_attribute"]
+            and matches[0]["architecture"] == meta["architecture"]
+            and matches[0]["kind"] == meta["profile_kind"]
+            and matches[0]["encoding"] == meta["encoding"],
+            "Le verrou ou le profil de cet export diffère du commit.")
+    return dict(revision=rev, profile=meta["profile_id"], lock_sha256=lock,
+                fingerprint=digest(raw), bytes=meta["size_bytes"])
 
 
 def resolve(repo, rev, lock, profile):
@@ -488,11 +512,21 @@ def execute(args):
     if args.desktop:
         require(args.action != "unpack" and rev == revision(repo, "")[0] and args.lock == lock,
                 "Révision modifiée. Reprendre l’inspection.")
+    require(not (Path.home() / ".local/share/nixflash").is_relative_to(repo)
+            and not (Path.home() / ".config/nixflash").is_relative_to(repo),
+            "Choisir un dépôt distinct des caches.")
     catalog = Catalog(repo)
-    require(not catalog.base.is_relative_to(repo), "Choisir un dépôt distinct des caches.")
     with catalog.locked():
         action, extra = args.action, {}
-        if action in ("probe", "protect"):
+        if action == "inspect_manifest":
+            extra["origin"] = inspect_manifest(repo, args.file)
+        elif action in ("probe", "protect"):
+            if args.file:
+                origin = inspect_manifest(repo, args.file)
+                require(not args.profile or args.profile == origin["profile"])
+                require(args.confirm == origin["fingerprint"],
+                        "Vérifier le manifeste et confirmer son empreinte avant l’évaluation.")
+                rev, lock, args.profile = origin["revision"], origin["lock_sha256"], origin["profile"]
             path = resolve(repo, rev, lock, args.profile)
             item = record(args.profile, rev, lock, path)
             sizes = measure(path)
@@ -522,7 +556,7 @@ def main():
     parser.add_argument("--profile", default="")
     parser.add_argument("--revision", default="", help="Exact Git commit, default HEAD")
     parser.add_argument("--id", default="", help="Full cache identifier")
-    parser.add_argument("--file", default="", help="Absolute archive path")
+    parser.add_argument("--file", "--manifest", default="", help="Absolute archive or manifest path")
     parser.add_argument("--confirm", default="", help="Release prefix or verified archive fingerprint")
     parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--lock", default="", help=argparse.SUPPRESS)

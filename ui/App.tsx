@@ -263,7 +263,7 @@ export default function App({ service: initialService = defaultService }: AppPro
         {managing && project && <section className="workspace">
           <CacheManager key={JSON.stringify([path, project.revision, project.lock_sha256])}
             service={service} project={project} path={path} accepted={consent} language={language}
-            selected={profile?.id} onBack={() => {
+            selected={profile?.id} manifestPath={location?.manifest_path} onBack={() => {
               setCacheOpen(false);
               requestAnimationFrame(() => cacheButton.current?.focus());
             }} />

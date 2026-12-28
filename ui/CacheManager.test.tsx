@@ -81,6 +81,66 @@ describe('Local cache manager', () => {
     expect(ipc.mock.calls.map(call => call[0])).not.toContain('build_and_export');
   });
 
+  it('inspects an older export before consent and binds lookup and protection to the same manifest', async () => {
+    await open();
+    click('Manifeste d’un export');
+    const file = '/backup/board v1.json';
+    const choose = (value: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+    choose('relative.json');
+    expect(button('Lire le manifeste')).toBeDisabled();
+    choose(file);
+    const origin = {
+      revision: 'c'.repeat(40), profile: 'old-board', bytes: 2 ** 31,
+      lock_sha256: 'b'.repeat(64), fingerprint: 'd'.repeat(64),
+    };
+    reply({ origin });
+    click('Lire le manifeste');
+    await wait('Vérifier cette version');
+    expect(screen.getByText('Git · ' + origin.revision)).toBeVisible();
+    expect(screen.getByText('flake.lock · ' + origin.lock_sha256)).toBeVisible();
+    expect(screen.getByText(/Taille déclarée de l’image · 2 Gio/)).toBeVisible();
+    expect(ipc).toHaveBeenLastCalledWith('cache_action', {
+      request: { ...request, action: 'inspect_manifest', file },
+    });
+    click('Vérifier cette version');
+    click('Annuler');
+    expect(ipc).toHaveBeenCalledTimes(3);
+    choose('/backup/different.json');
+    expect(screen.queryByText('Vérifier cette version')).toBeNull();
+    choose(file);
+    reply({ origin });
+    click('Lire le manifeste');
+    fireEvent.click(await wait('Vérifier cette version'));
+    expect(screen.getByText('SHA-256 du manifeste · ' + origin.fingerprint)).toBeVisible();
+    expect(ipc).toHaveBeenCalledTimes(4);
+    reply({ probe: entry });
+    click(/Je fais confiance à cette révision/);
+    fireEvent.click(await wait('Protéger ce système'));
+    const historical = { ...request, file, profile: origin.profile, confirm: origin.fingerprint };
+    expect(ipc).toHaveBeenLastCalledWith('cache_action', {
+      request: { ...historical, action: 'probe' },
+    });
+    expect(screen.getByText('Git · ' + origin.revision)).toBeVisible();
+    reply();
+    click('Confirmer');
+    await screen.findByText('Système protégé.');
+    expect(ipc).toHaveBeenLastCalledWith('cache_action', {
+      request: { ...historical, action: 'protect' },
+    });
+    expect(ipc.mock.calls.map(call => call[0])).not.toContain('build_and_export');
+  });
+
+  it('refuses to evaluate a manifest with an invalid profile', async () => {
+    await open();
+    click('Manifeste d’un export');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '/backup/board.json' } });
+    reply({ origin: { ...entry, fingerprint: 'e'.repeat(64), profile: 'nested.name' } });
+    click('Lire le manifeste');
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Vérifier cette version')).toBeNull();
+    expect(ipc).toHaveBeenCalledTimes(3);
+  });
+
   it('requires an exact release code and allows protection again', async () => {
     await open();
     click('Retirer la protection');
@@ -179,6 +239,8 @@ describe('Local cache manager', () => {
     await screen.findByText('/test/board.img');
     click('Caches du projet');
     await wait('Vérifier la présence');
+    click('Manifeste d’un export');
+    expect(screen.getByRole('textbox')).toHaveValue('/test/board.json');
     click(/Revenir au projet/);
     expect(screen.getByText('/test/board.img')).toBeVisible();
   });
