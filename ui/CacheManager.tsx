@@ -6,8 +6,9 @@ import type { CacheRequest, NixFlashService } from './services/types';
 import './CacheManager.css';
 
 type Action = CacheRequest['action'];
-type Change = Exclude<Action, 'list' | 'probe' | 'verify'>;
+type Change = Exclude<Action, 'list' | 'inspect_manifest' | 'verify'>;
 type Version = { id: string; profile: string; revision: string; bytes: number };
+type Origin = Omit<Version, 'id'> & { lock_sha256: string; fingerprint: string };
 type Probe = { path: string; present: boolean; bytes: number; paths: number };
 type Entry = Version & Probe & { lock_sha256: string; protected: boolean; shared_bytes: number };
 interface Catalog {
@@ -21,6 +22,7 @@ interface Catalog {
   verified?: Version;
   fingerprint?: string;
   probe?: Probe;
+  origin?: Origin;
 }
 interface Props {
   project: ProjectSnapshot;
@@ -29,6 +31,7 @@ interface Props {
   accepted: boolean;
   service: NixFlashService;
   selected?: string;
+  manifestPath?: string;
   onBack(): void;
 }
 
@@ -36,10 +39,13 @@ const quantity = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0;
 const simple = (id: string) => /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(id);
 const validProbe = (p: Probe) => p && typeof p.path === 'string' && typeof p.present === 'boolean'
   && quantity(p.bytes) && quantity(p.paths);
-const validVersion = (v: Version) => v && typeof v.profile === 'string' && simple(v.profile)
-  && typeof v.id === 'string' && /^[a-f0-9]{64}$/.test(v.id)
+const digest = (s?: string) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+const validSource = (v: Omit<Version, 'id'>) => v && typeof v.profile === 'string' && simple(v.profile)
   && typeof v.revision === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(v.revision) && quantity(v.bytes);
-const validArchive = (path: string) => path.startsWith('/') && path.endsWith('.nfc') && !/[\x00-\x1f]/.test(path);
+const validVersion = (v: Version) => validSource(v) && digest(v.id);
+const absolute = (path: string) => path.startsWith('/') && !/[\x00-\x1f]/.test(path);
+const validArchive = (path: string) => absolute(path) && path.endsWith('.nfc');
+const validManifest = (path: string) => absolute(path) && path.endsWith('.json');
 
 function decode(raw: string, action: Action): Catalog | string {
   const c: Catalog & { error?: string } = JSON.parse(raw);
@@ -51,9 +57,11 @@ function decode(raw: string, action: Action): Catalog | string {
       && typeof item.lock_sha256 === 'string')
     || !Array.isArray(c.archives) || !c.archives.every(item => validVersion(item)
       && typeof item.file === 'string' && validArchive(item.file))
+    || (action === 'inspect_manifest' && (!c.origin || !validSource(c.origin)
+      || !digest(c.origin.lock_sha256) || !digest(c.origin.fingerprint)))
     || (action === 'probe' && (!c.probe || !validProbe(c.probe)))
     || (action === 'verify' && (!c.verified || !validVersion(c.verified)
-      || !c.fingerprint || !/^[a-f0-9]{64}$/i.test(c.fingerprint)))) {
+      || !digest(c.fingerprint)))) {
     throw new Error('cache_response');
   }
   return c;
@@ -65,7 +73,7 @@ function human(bytes: number, language: Language) {
   return (bytes / (1024 ** power)).toLocaleString(language, { maximumFractionDigits: 2 }) + ' ' + units[power];
 }
 
-export default function CacheManager({ project, language, path, accepted, service, selected, onBack }: Props) {
+export default function CacheManager({ project, language, path, accepted, service, selected, manifestPath, onBack }: Props) {
   const t = cacheLabels[language];
   const size = (n: number) => human(n, language);
   const profiles = project.profiles.filter(p => simple(p.id));
@@ -73,6 +81,9 @@ export default function CacheManager({ project, language, path, accepted, servic
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [archives, setArchives] = useState(false);
   const [file, setFile] = useState('');
+  const [byManifest, setByManifest] = useState(!profiles.length);
+  const [manifest, setManifest] = useState(manifestPath ?? '');
+  const [origin, setOrigin] = useState<Origin>();
   const [pending, setPending] = useState<{ action: Change; item?: Entry } | null>(null);
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,12 +100,17 @@ export default function CacheManager({ project, language, path, accepted, servic
     if (running.current || service.mode !== 'tauri' || !service.cacheAction || !accepted) return;
     if (action === 'archive' && (!item?.present || !item.protected)) return;
     if (action === 'restore' && (!verified || !catalog?.fingerprint)) return;
+    const lookup = action === 'probe' || action === 'protect';
+    const source = lookup && byManifest ? origin : undefined;
+    if (action === 'inspect_manifest' && !validManifest(manifest)) return;
+    if (lookup && byManifest && (!source || pending?.action !== action)) return;
     if (action === 'protect' && !probe?.present) return;
     if (action === 'release' && (!item || confirm !== item.id.slice(0, 8))) return;
     running.current = true;
     setBusy(true);
     setFailure(null);
     setDone('list');
+    setOrigin(undefined);
     setPending(null);
     setConfirm('');
     title.current?.focus();
@@ -102,15 +118,17 @@ export default function CacheManager({ project, language, path, accepted, servic
       const result = decode(await service.cacheAction({
         action, accepted, path, revision: project.revision, lock_sha256: project.lock_sha256,
         id: item?.id ?? '',
-        profile: action === 'probe' || action === 'protect' ? profile : '',
-        file: action === 'verify' || action === 'restore' ? file : '',
-        confirm: action === 'release' ? confirm : action === 'restore' ? catalog?.fingerprint ?? '' : '',
+        profile: lookup ? source?.profile ?? profile : '',
+        file: source || action === 'inspect_manifest' ? manifest : action === 'verify' || action === 'restore' ? file : '',
+        confirm: source?.fingerprint ?? (action === 'release' ? confirm : action === 'restore' ? catalog?.fingerprint ?? '' : ''),
       }), action);
       if (typeof result === 'string') {
         setFailure(result);
         return;
       }
       setCatalog(result);
+      if (action === 'inspect_manifest') setOrigin(result.origin);
+      if (action === 'probe') setOrigin(source);
       setDone(action);
       if (action === 'archive') {
         setArchives(true);
@@ -135,6 +153,7 @@ export default function CacheManager({ project, language, path, accepted, servic
   useEffect(() => { if (pending) review.current?.focus(); }, [pending]);
 
   const reset = () => {
+    setOrigin(undefined);
     setPending(null);
     setConfirm('');
     setFailure(null);
@@ -145,6 +164,14 @@ export default function CacheManager({ project, language, path, accepted, servic
     setPending({ action, item });
   };
   const choose = (value: string) => { reset(); setFile(value); };
+
+  const sourceDetails = origin && <>
+    <strong>{origin.profile} · {t.imageSize} · {size(origin.bytes)}</strong>
+    <code className="path">{manifest}</code>
+    <code className="path">Git · {origin.revision}</code>
+    <code className="path">flake.lock · {origin.lock_sha256}</code>
+    <code className="path">{t.manifestHash} · {origin.fingerprint}</code>
+  </>;
 
   return <div className="section cache">
     <div className="cache-row">
@@ -164,7 +191,8 @@ export default function CacheManager({ project, language, path, accepted, servic
       <p>{t.effects[pending.action]}</p>
       {pending.item && <><strong>{pending.item.profile} · {size(pending.item.bytes)}</strong>
         <code className="path">{pending.item.revision}</code><code className="path">{pending.item.path}</code></>}
-      {pending.action === 'protect' && probe && <><strong>{profile} · {size(probe.bytes)}</strong>
+      {(pending.action === 'probe' || pending.action === 'protect') && sourceDetails}
+      {pending.action === 'protect' && probe && <><strong>{origin?.profile ?? profile} · {size(probe.bytes)}</strong>
         <code className="path">{probe.path}</code></>}
       {pending.action === 'archive' && <><code className="path">{catalog.archive_dir}</code><p>{t.keyHelp}</p></>}
       {pending.action === 'restore' && verified && <>
@@ -179,7 +207,7 @@ export default function CacheManager({ project, language, path, accepted, servic
       </label>}
       <button className={pending.action === 'release' ? 'danger' : 'primary'}
         disabled={busy || (pending.action === 'release' && confirm !== pending.item?.id.slice(0, 8))}
-        onClick={() => void run(pending.action, pending.item)}>{t.confirm}</button>
+        onClick={() => void run(pending.action, pending.item)}>{pending.action === 'probe' ? t.trust : t.confirm}</button>
       <button className="secondary" onClick={() => { setPending(null); setConfirm(''); title.current?.focus(); }}>{t.cancel}</button>
     </section>}
 
@@ -199,7 +227,25 @@ export default function CacheManager({ project, language, path, accepted, servic
       {!archives && <>
         <section className="cache-panel">
           <h3>{t.lookup}</h3>
-          {profiles.length ? <>
+          <button className="secondary" aria-pressed={!byManifest}
+            onClick={() => { reset(); setByManifest(false); }}>{t.byProfile}</button>
+          <button className="secondary" aria-pressed={byManifest}
+            onClick={() => { reset(); setByManifest(true); }}>{t.byManifest}</button>
+          {byManifest ? <>
+            <p className="cache-note">{t.manifestHelp}</p>
+            <div className="cache-pick">
+              <label className="field">{t.manifestPath}
+                <input spellCheck={false} autoComplete="off" value={manifest}
+                  onChange={event => { reset(); setManifest(event.target.value); }} />
+              </label>
+              <button className="primary" disabled={!validManifest(manifest)}
+                onClick={() => void run('inspect_manifest')}>{t.readManifest}</button>
+            </div>
+            {origin && <div className="cache-result">
+              {sourceDetails}
+              {!probe && <button className="primary" onClick={() => change('probe')}>{t.actions.probe}</button>}
+            </div>}
+          </> : profiles.length ? <>
             <p className="cache-note">{t.lookupHelp}</p>
             <div className="cache-pick">
               <label className="field">{t.profile}
@@ -209,12 +255,12 @@ export default function CacheManager({ project, language, path, accepted, servic
               </label>
               <button className="primary" onClick={() => void run('probe')}>{t.inspect}</button>
             </div>
-            {probe && <div role="status" className="cache-result">
-              <strong>{probe.present ? t.found + ' · ' + size(probe.bytes) + ' · ' + probe.paths + ' ' + t.paths : t.notFound}</strong>
-              <code className="path">{probe.path}</code>
-              {probe.present && <button className="primary" onClick={() => change('protect')}>{t.actions.protect}</button>}
-            </div>}
           </> : <p>{t.unsupported}</p>}
+          {probe && <div role="status" className="cache-result">
+            <strong>{probe.present ? t.found + ' · ' + size(probe.bytes) + ' · ' + probe.paths + ' ' + t.paths : t.notFound}</strong>
+            <code className="path">{probe.path}</code>
+            {probe.present && <button className="primary" onClick={() => change('protect')}>{t.actions.protect}</button>}
+          </div>}
         </section>
         <h3>{t.known}</h3>
         <p className="cache-note">{t.holds}</p>

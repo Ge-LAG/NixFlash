@@ -85,7 +85,7 @@ export interface CacheRequest {
   revision: string;
   lock_sha256: string;
   accepted: boolean;
-  action: 'list' | 'probe' | 'protect' | 'release' | 'pin' | 'archive' | 'verify' | 'restore';
+  action: 'list' | 'inspect_manifest' | 'probe' | 'protect' | 'release' | 'pin' | 'archive' | 'verify' | 'restore';
   profile: string;
   id: string;
   file: string;
