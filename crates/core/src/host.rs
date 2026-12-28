@@ -142,7 +142,10 @@ fn usage(previous: [u64; 8], current: [u64; 8]) -> Option<f64> {
             active += delta;
         }
     }
-    (total > 0).then(|| active as f64 / total as f64 * 100.0)
+    if total == 0 {
+        return None;
+    }
+    Some(active as f64 / total as f64 * 100.0)
 }
 
 #[cfg(test)]
