@@ -59,6 +59,7 @@ pub async fn build_and_export(
     accepted: bool,
     eco: Option<bool>,
     notify: Option<bool>,
+    incremental: Option<bool>,
 ) -> Result<ImageManifest, DiagnosticReport> {
     // The local project flow never falls back to a synthetic image.
     let job = convert(engine.reserve_build())?;
@@ -76,6 +77,7 @@ pub async fn build_and_export(
             crate::BuildOptions {
                 eco: eco.unwrap_or(false),
                 notify: notify.unwrap_or(false),
+                incremental: incremental.unwrap_or(false),
             },
         )
     })

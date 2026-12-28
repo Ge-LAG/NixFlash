@@ -73,7 +73,9 @@ Pour une longue construction, le [suivi en direct](SUIVI.md) apparaît automatiq
 
 Sur la même machine, conserver le magasin Nix et, sauf mise à jour voulue des dépendances, le même `flake.lock`. Nix réutilise automatiquement les sorties compatibles du magasin, y compris celles d’une construction antérieure classique. La CLI ajoute deux options pour les profils dont le nom correspond à une entrée `nixosConfigurations` du flake. Ainsi, `pi5` doit exposer `nixosConfigurations.pi5.config.system.build.toplevel`. L’identifiant doit être sans point. La configuration doit être celle qu’utilise réellement l’image. Pour un projet sans cette convention, utiliser la construction ordinaire.
 
-Lancer séparément les deux commandes depuis le clone de NixFlash, avec un dossier de destination existant, local et hors du clone cible.
+**Dans la fenêtre locale**, après accord sur la révision et sélection du profil, cocher « Conserver le système pour les prochaines images ». Vérifier le nom de la configuration NixOS affichée puis choisir « Construire et exporter ». La case est décochée par défaut. Elle apparaît uniquement pour les profils SD ARM64 nommés `pi5` ou `pi5-…`, sans point, dont la cible est un paquet `packages.aarch64-linux.*` ou l’image SD de la configuration du même nom. Le flake doit exposer le système correspondant. La disponibilité réelle de cette cible est vérifiée à la construction. Le chemin du lien est indiqué à côté des fichiers exportés, uniquement sur le poste. Changer de profil ou de projet réinitialise ce choix. Le mode de démonstration n’offre aucune conservation.
+
+**Dans la CLI**, lancer séparément les deux commandes depuis le clone de NixFlash, avec un dossier de destination existant, local et hors du clone cible. La prévision est disponible dans la CLI.
 
 ```bash
 projet="$HOME/DEV/mon-pi"

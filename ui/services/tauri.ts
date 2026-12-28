@@ -41,8 +41,8 @@ export class TauriService implements NixFlashService {
     return this.call('list_profiles', { path, revision, lockSha256, accepted: consent });
   }
 
-  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, eco = false, notify = false): Promise<ImageManifest> {
-    return this.call('build_and_export', { path, profileId, revision, lockSha256, accepted: consent, eco, notify });
+  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, eco = false, notify = false, incremental = false): Promise<ImageManifest> {
+    return this.call('build_and_export', { path, profileId, revision, lockSha256, accepted: consent, eco, notify, incremental });
   }
 
   buildStatus(): Promise<BuildStatus | null> {

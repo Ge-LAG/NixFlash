@@ -20,7 +20,7 @@ bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --inspect
 
 Le [guide Raspberry Pi](docs/PI.md) décrit le contrat du flake, le lancement de l’interface native, la construction et le passage à Imager avec `--imager`. Le [bilan technique](docs/AUDIT.md) distingue les contrôles automatiques des essais restant à faire.
 
-Après une modification, la CLI Pi propose `--plan` pour estimer le travail restant et `--incremental` pour protéger le système dans le magasin Nix. Le [guide de reconstruction](docs/PI.md#reconstruction) détaille les prérequis, le coût en espace et la libération du cache.
+Après une modification, la CLI Pi propose `--plan` pour estimer le travail restant. Dans la fenêtre locale, cocher « Conserver le système pour les prochaines images » pour protéger le système dans le magasin Nix. Cette case correspond à `--incremental` dans la CLI. Le [guide de reconstruction](docs/PI.md#reconstruction) détaille les prérequis, le coût en espace et la libération du cache.
 
 Le [tableau de bord](docs/SUIVI.md) indique l’étape, la durée, le travail annoncé par Nix et les mesures de l’ordinateur qui construit l’image. Il apparaît dans la fenêtre native et dans le terminal. Le mode Éco temporaire et la notification de fin sont facultatifs. Aucune mesure n’est jointe à l’image.
 

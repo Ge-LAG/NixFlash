@@ -77,13 +77,14 @@ export interface InstallReport {
 export interface ExportLocation {
   image_path: string;
   manifest_path: string;
+  system_root?: string;
 }
 
 export interface NixFlashService {
   readonly mode: 'demo' | 'tauri';
   inspectProject(path: string): Promise<ProjectSnapshot>;
   listProfiles(path: string, consent: boolean, revision: string, lockSha256: string): Promise<Profile[]>;
-  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, eco?: boolean, notify?: boolean): Promise<ImageManifest>;
+  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, eco?: boolean, notify?: boolean, incremental?: boolean): Promise<ImageManifest>;
   buildStatus?(): Promise<BuildStatus | null>;
   cancelBuild?(): Promise<void>;
   openImager?(manifest: ImageManifest): Promise<void>;

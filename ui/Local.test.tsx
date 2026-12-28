@@ -37,14 +37,14 @@ function inspect(changes: Partial<ProjectSnapshot> = {}, service = new TauriServ
   fireEvent.click(button('Inspecter le projet'));
 }
 
-async function selectProfile(monitor = true) {
+async function selectProfile(monitor = true, selected = profile) {
   const service = new TauriService();
   // On slow runners a dashboard poll may consume a queued IPC response.
   // Keep the command sequence independent of polling outside monitor tests.
   if (!monitor) service.buildStatus = async () => null;
-  inspect({}, service);
+  inspect({ profiles: [selected] }, service);
   fireEvent.click(await screen.findByRole('checkbox'));
-  ipc.mockResolvedValueOnce([profile]);
+  ipc.mockResolvedValueOnce([selected]);
   fireEvent.click(button('Profils compatibles'));
   fireEvent.click(await screen.findByRole('button', { name: /Continuer/ }));
   fireEvent.click(button(/Profil du clone/));
@@ -79,7 +79,7 @@ describe('Local Nix project', () => {
     await screen.findByText('/test/pi.img');
     expect(ipc).toHaveBeenNthCalledWith(3, 'build_and_export', {
       path, profileId: 'pi5', revision: snapshot.revision, lockSha256: snapshot.lock_sha256, accepted: true,
-      eco: false, notify: false,
+      eco: false, notify: false, incremental: false,
     });
     expect(ipc).toHaveBeenCalledTimes(4);
     expect(screen.queryByRole('button', { name: /Continuer/ })).not.toBeInTheDocument();
@@ -93,6 +93,35 @@ describe('Local Nix project', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('verification_failed');
     expect(screen.queryByText('/test/pi.img')).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('pins the displayed Pi system only after explicit selection and reports the saved link', async () => {
+    await selectProfile(false);
+    const option = () => screen.getByRole('checkbox', { name: /Conserver le système/ });
+    expect(option()).not.toBeChecked();
+    expect(screen.getByText('nixosConfigurations.pi5.config.system.build.toplevel')).toBeVisible();
+    fireEvent.click(option());
+    fireEvent.click(button(/Retour/));
+    fireEvent.click(button(/Continuer/));
+    expect(option()).not.toBeChecked();
+    fireEvent.click(option());
+    const system_root = '/test/gc-pi5/system';
+    ipc.mockResolvedValueOnce(manifest)
+      .mockResolvedValueOnce({ image_path: '/test/pi.img', manifest_path: '/test/pi.json', system_root });
+    fireEvent.click(button('Construire et exporter'));
+    expect(await screen.findByText(system_root)).toBeVisible();
+    expect(ipc).toHaveBeenCalledWith('build_and_export', expect.objectContaining({
+      incremental: true, accepted: true, profileId: profile.id, revision: snapshot.revision,
+      lockSha256: snapshot.lock_sha256, notify: false, eco: false,
+    }));
+    fireEvent.click(button('English'));
+    expect(screen.getByText('Keep the system for future images')).toBeVisible();
+    expect(screen.getByText('Local retention link')).toBeVisible();
+  });
+
+  it('keeps retention unavailable for an installer profile', async () => {
+    await selectProfile(false, { ...profile, kind: 'installer', architecture: 'x86_64' });
+    expect(screen.queryByRole('checkbox', { name: /Conserver le système/ })).not.toBeInTheDocument();
   });
 
   it('refuses a synthetic result for a real project', async () => {

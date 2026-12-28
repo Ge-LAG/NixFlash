@@ -34,10 +34,15 @@ export default function App({ service: initialService = defaultService }: AppPro
   const [cancelling, setCancelling] = useState(false);
   const [eco, setEco] = useState(false);
   const [notify, setNotify] = useState(false);
+  const [incremental, setIncremental] = useState(false);
   const buildId = useRef(0);
   const [imagerRequested, setImagerRequested] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const canKeep = !demo && profile?.kind === 'sd_card' && profile.architecture === 'aarch64'
+    && !profile.id.includes('.') && (profile.id === 'pi5' || profile.id.startsWith('pi5-'))
+    && (profile.target_attribute.startsWith('packages.aarch64-linux.')
+      || profile.target_attribute === `nixosConfigurations.${profile.id}.config.system.build.sdImage`);
   const [manifest, setManifest] = useState<ImageManifest | null>(null);
   const [location, setLocation] = useState<ExportLocation | null>(null);
   const [inventory, setInventory] = useState<Inventory | null>(null);
@@ -102,6 +107,7 @@ export default function App({ service: initialService = defaultService }: AppPro
     setNotify(false);
     setProfiles([]);
     setProfile(null);
+    setIncremental(false);
     resetOutput();
   };
 
@@ -114,6 +120,7 @@ export default function App({ service: initialService = defaultService }: AppPro
     if (!project || issue || !consent) return;
     setProfiles([]);
     setProfile(null);
+    setIncremental(false);
     resetOutput();
     setProfiles(await service.listProfiles(path, consent, project.revision, project.lock_sha256));
   });
@@ -125,7 +132,7 @@ export default function App({ service: initialService = defaultService }: AppPro
     setBuilding(true);
     setCancelling(false);
     try {
-      const result = await service.buildAndExport(path, profile.id, consent, project.revision, project.lock_sha256, !demo && eco, !demo && notify);
+      const result = await service.buildAndExport(path, profile.id, consent, project.revision, project.lock_sha256, !demo && eco, !demo && notify, canKeep && incremental);
       if (result.builder !== (demo ? 'synthetic' : 'nix') || result.profile_id !== profile.id
         || result.source_revision !== project.revision || result.lock_sha256 !== project.lock_sha256
         || result.profile_kind !== profile.kind || result.architecture !== profile.architecture
@@ -252,12 +259,12 @@ export default function App({ service: initialService = defaultService }: AppPro
               <div><dt>{t('flakeLock')}</dt><dd>{project.has_flake ? '✓' : '—'} / {project.has_lock ? '✓' : '—'}</dd></div>
               <div><dt>{t('lock')}</dt><dd><code>{project.lock_sha256 ? project.lock_sha256.slice(0, 16) + '…' : '—'}</code></dd></div>
             </dl>{issue && <p role="alert">{issue}</p>}</div>}
-            {project && !issue && <label className="consent"><input type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setProfiles([]); setProfile(null); resetOutput(); }} /><span>{demo ? t('demoConsent') : t('consent')}</span></label>}
+            {project && !issue && <label className="consent"><input type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setProfiles([]); setProfile(null); setIncremental(false); resetOutput(); }} /><span>{demo ? t('demoConsent') : t('consent')}</span></label>}
             {project && !issue && <button className="secondary" onClick={loadProfiles} disabled={!consent || busy}>{t('profiles')}</button>}
             {consent && profiles.length > 0 && <button className="primary" onClick={next}>{t('continue')}</button>}
           </Section>}
           {step === 1 && <Section title={t('profiles')} help={t('exportHelp')}>
-            <div className="profile-grid">{profiles.map(item => <button key={item.id} className={'profile-card ' + (profile?.id === item.id ? 'selected' : '')} onClick={() => { resetOutput(); setProfile(item); }} aria-pressed={profile?.id === item.id}><span className="arch">{item.architecture} · {item.encoding}</span><strong>{item.name}</strong><span>{profileDescription(item)}</span><code>{item.target_attribute}</code><small>{item.kind === 'sd_card' ? t('directCard') : t('installerCard')}</small></button>)}</div>
+            <div className="profile-grid">{profiles.map(item => <button key={item.id} className={'profile-card ' + (profile?.id === item.id ? 'selected' : '')} onClick={() => { resetOutput(); setIncremental(false); setProfile(item); }} aria-pressed={profile?.id === item.id}><span className="arch">{item.architecture} · {item.encoding}</span><strong>{item.name}</strong><span>{profileDescription(item)}</span><code>{item.target_attribute}</code><small>{item.kind === 'sd_card' ? t('directCard') : t('installerCard')}</small></button>)}</div>
             <Nav onBack={() => setStep(0)} onNext={() => setStep(2)} nextLabel={t('continue')} disabled={!profile} t={t} />
           </Section>}
           {step === 2 && building && !demo && <Nav onBack={() => setStep(1)} t={t} />}
@@ -268,6 +275,12 @@ export default function App({ service: initialService = defaultService }: AppPro
                 <span><strong>{t('ecoOption')}</strong><small>{t('ecoHelp')}</small></span></label>
               <label className="consent"><input type="checkbox" checked={notify} onChange={event => setNotify(event.target.checked)} />
                 <span><strong>{t('notifyOption')}</strong><small>{t('notifyHelp')}</small></span></label>
+              {canKeep && profile && <label className="consent keep-system">
+                <input type="checkbox" checked={incremental} onChange={event => setIncremental(event.target.checked)} />
+                <span><strong>{t('incrementalOption')}</strong><small>{t('incrementalHelp')}</small>
+                  <code className="path">nixosConfigurations.{profile.id}.config.system.build.toplevel</code>
+                </span>
+              </label>}
             </div>}
             <button className="primary" onClick={build} disabled={busy || !consent}>{building ? t('building') : t('build')}</button>
             {manifest && <article className="manifest"><h3>{t('manifest')} · {manifest.profile_name}</h3><dl>
@@ -276,13 +289,15 @@ export default function App({ service: initialService = defaultService }: AppPro
               <div><dt>{t('rawSize')}</dt><dd>{manifest.size_bytes.toLocaleString()} {t('bytes')}</dd></div>
               <div><dt>{t('imageHash')}</dt><dd><code className="hash">{manifest.sha256}</code></dd></div>
               {location && <div><dt>{t('localExport')}</dt><dd><code className="path">{location.image_path}</code><code className="path">{location.manifest_path}</code><small>{t('localOnly')}</small></dd></div>}
+              {location?.system_root && <div><dt>{t('systemRoot')}</dt>
+                <dd><code className="path">{location.system_root}</code><small>{t('systemRootHelp')}</small></dd></div>}
             </dl></article>}
             {location && manifest?.builder === 'nix' && manifest.profile_kind === 'sd_card' && manifest.architecture === 'aarch64' && service.openImager && <>
               <p>{t('imagerHelp')}</p>
               <button className="primary" onClick={openImager}>{busy ? t('checkingImage') : t('openImager')}</button>
               {imagerRequested && <p role="status">{t('imagerRequested')}</p>}
             </>}
-            <Nav onBack={() => { resetOutput(); setStep(1); }} onNext={demo ? next : undefined} nextLabel={t('continue')} disabled={!manifest} t={t} />
+            <Nav onBack={() => { resetOutput(); setIncremental(false); setStep(1); }} onNext={demo ? next : undefined} nextLabel={t('continue')} disabled={!manifest} t={t} />
           </Section>}
           {demo && step === 3 && <Section title={t('supportTitle')} help={t('supportHelp')}>
             <button className="secondary" onClick={loadDevices}>↻ {t('refresh')}</button>

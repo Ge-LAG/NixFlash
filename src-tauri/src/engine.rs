@@ -118,6 +118,7 @@ struct StoredImage {
     manifest: ImageManifest,
     image_path: PathBuf,
     manifest_path: PathBuf,
+    system_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -141,6 +142,8 @@ pub struct DeviceInventory {
 pub struct ExportLocation {
     pub image_path: PathBuf,
     pub manifest_path: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -181,6 +184,28 @@ impl Drop for BuildLease {
 pub struct BuildOptions {
     pub eco: bool,
     pub notify: bool,
+    pub incremental: bool,
+}
+
+impl BuildOptions {
+    fn check_profile(&self, profile: &Profile, synthetic: bool) -> EngineResult<()> {
+        if self.incremental {
+            let id = &profile.id;
+            let sd = format!("nixosConfigurations.{id}.config.system.build.sdImage");
+            let target = &profile.target_attribute;
+            let package = "packages.aarch64-linux.";
+            if synthetic
+                || profile.kind != ProfileKind::SdCard
+                || profile.architecture != Architecture::Aarch64
+                || id.contains('.')
+                || !(id == "pi5" || id.starts_with("pi5-"))
+                || !(target.starts_with(package) || target == &sd)
+            {
+                return Err(EngineError::Input);
+            }
+        }
+        Ok(())
+    }
 }
 
 struct ActiveMonitor<'a>(&'a Mutex<Option<Arc<BuildMonitor>>>);
@@ -301,6 +326,7 @@ impl Engine {
             .find(|profile| profile.id == profile_id)
             .ok_or(EngineError::Input)?
             .clone();
+        options.check_profile(&profile, synthetic)?;
         let mut private = tempfile::Builder::new();
         #[cfg(unix)]
         {
@@ -326,7 +352,11 @@ impl Engine {
             let monitor = Arc::new(BuildMonitor::new(options.eco));
             *self.monitor.lock().map_err(|_| EngineError::Input)? = Some(Arc::clone(&monitor));
             let _active = ActiveMonitor(&self.monitor);
-            let result = monitor.run(NixBuilder::default(), &request, output.path(), cancel);
+            let mut builder = NixBuilder::default();
+            if options.incremental {
+                builder = builder.with_system_root(output.path().to_owned());
+            }
+            let result = monitor.run(builder, &request, output.path(), cancel);
             if options.notify {
                 match &result {
                     Err(CoreError::Cancelled) => {
@@ -347,11 +377,14 @@ impl Engine {
             return Err(CoreError::Cancelled.into());
         }
         let manifest = exported.manifest;
-        let _ = output.keep();
+        let directory = output.keep();
         let stored = StoredImage {
             manifest: manifest.clone(),
             image_path: exported.image_path,
             manifest_path: exported.manifest_path,
+            system_root: options
+                .incremental
+                .then(|| directory.join(format!("gc-{profile_id}/system"))),
         };
         self.state
             .lock()
@@ -581,6 +614,7 @@ impl Engine {
         Ok(ExportLocation {
             image_path: image.image_path.clone(),
             manifest_path: image.manifest_path.clone(),
+            system_root: image.system_root.clone(),
         })
     }
 
@@ -628,6 +662,40 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_real_pi_profile_can_request_a_system_root() {
+        let options = BuildOptions {
+            incremental: true,
+            ..BuildOptions::default()
+        };
+        let mut pi = Profile {
+            id: "pi5-hdmi".into(),
+            name: "test".into(),
+            description: String::new(),
+            kind: ProfileKind::SdCard,
+            architecture: Architecture::Aarch64,
+            encoding: nixflash_core::ImageEncoding::Zstd,
+            target_attribute: "packages.aarch64-linux.sd-hdmi".into(),
+        };
+        assert!(!BuildOptions::default().incremental);
+        assert!(options.check_profile(&pi, false).is_ok());
+        assert!(options.check_profile(&pi, true).is_err());
+        pi.id = "pi5".into();
+        pi.target_attribute = "nixosConfigurations.pi5.config.system.build.sdImage".into();
+        assert!(options.check_profile(&pi, false).is_ok());
+        pi.architecture = Architecture::X86_64;
+        assert!(options.check_profile(&pi, false).is_err());
+        pi.architecture = Architecture::Aarch64;
+        pi.kind = ProfileKind::Installer;
+        assert!(options.check_profile(&pi, false).is_err());
+        pi.kind = ProfileKind::SdCard;
+        pi.id = "pi5-other".into();
+        assert!(options.check_profile(&pi, false).is_err());
+        pi.target_attribute = "packages.aarch64-linux.sd".into();
+        pi.id = "other".into();
+        assert!(options.check_profile(&pi, false).is_err());
+    }
 
     #[test]
     fn cancellation_survives_queueing_but_not_the_end_of_a_job() {

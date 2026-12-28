@@ -5,6 +5,9 @@
   margin-bottom: 12px;
 }
 .build-options .consent { margin: 0; cursor: pointer; background: var(--panel); }
+.build-options .keep-system { grid-column: 1 / -1; }
+.build-options .keep-system span { min-width: 0; }
+.build-options .keep-system .path { display: block; margin-top: 6px; overflow-wrap: anywhere; }
 .build-options .consent:has(:checked) { background: #12302f; border-color: var(--accent); }
 .build-options small, .build-monitor small {
   display: block;
