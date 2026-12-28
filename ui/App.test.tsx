@@ -35,6 +35,7 @@ describe('NixFlash UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Construire et exporter' }));
     await screen.findByText(/a{64}/);
     expect(service.buildStatus).not.toHaveBeenCalled();
+    expect(screen.queryByText('Caches du projet')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Continuer/ }));
     await screen.findAllByText('NixFlash Virtual USB');
     const radios = screen.getAllByRole('radio');

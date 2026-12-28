@@ -1,3 +1,4 @@
+pub mod cache;
 #[cfg(feature = "desktop")]
 mod commands;
 mod engine;
@@ -30,6 +31,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::inspect_project,
             commands::list_profiles,
+            commands::cache_action,
             commands::build_and_export,
             commands::build_status,
             commands::cancel_build,

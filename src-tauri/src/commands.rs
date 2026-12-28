@@ -215,3 +215,11 @@ pub async fn verify_stored(
 ) -> Result<ImageManifest, DiagnosticReport> {
     background(engine, move |engine| engine.verify_stored(&manifest_sha256)).await
 }
+
+#[tauri::command]
+pub async fn cache_action(
+    engine: State<'_, Arc<Engine>>,
+    request: crate::cache::CacheRequest,
+) -> Result<String, DiagnosticReport> {
+    background(engine, move |engine| engine.manage_cache(request)).await
+}

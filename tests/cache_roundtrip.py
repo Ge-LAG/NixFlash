@@ -9,8 +9,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-assert os.environ.get("NIXFLASH_DISPOSABLE_STORE") == "yes"
-assert os.geteuid() and Path("/nix/store").owner() == __import__("pwd").getpwuid(os.getuid()).pw_name
+if (not __debug__ or os.environ.get("NIXFLASH_DISPOSABLE_STORE") != "yes"
+        or not os.geteuid() or Path("/nix/store").stat().st_uid != os.getuid()):
+    raise SystemExit("Exclusively for an isolated CI store with assertions enabled.")
 with tempfile.TemporaryDirectory() as work:
     home = Path(work)
     os.environ["HOME"] = work
@@ -86,10 +87,15 @@ with tempfile.TemporaryDirectory() as work:
     cli("release", "--id", token, "--confirm", "wrong", fail=True)
     cli("release", "--id", token, "--confirm", token[:8])
     assert Path(path).exists()
+    # Recreate an ordinary symlink after Nix has discarded the dangling registration.
+    sp.run(["nix-store", "--gc", "--print-roots"], stdout=sp.DEVNULL, check=True)
+    root = Path(saved["archive_dir"]).parent / "roots" / token
+    root.symlink_to(path)
     cli("pin", "--id", token)
     cli("release", "--id", token, "--confirm", token[:8])
     # Exactly one synthetic path on this disposable CI runner. No global collection.
-    assert Path(path).name.endswith("-nixflash-cache-offline-example")
+    if not Path(path).name.endswith("-nixflash-cache-offline-example") or Path(path).parent != Path("/nix/store"):
+        raise SystemExit("Unexpected fixture path")
     sp.run(["nix-store", "--delete", path], check=True)
     assert not Path(path).exists()
     restored = cli("restore", "--file", archive, "--confirm", proof)

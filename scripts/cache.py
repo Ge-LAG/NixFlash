@@ -228,7 +228,9 @@ class Catalog:
             require(not root.exists(), "Le chemin de protection est occupé.")
             return False
         require(str(root.readlink()) == item["path"], "La protection a changé. Vérification requise.")
-        return True
+        if not Path(item["path"]).exists():
+            return False
+        return os.fsencode(root) in run("nix-store", "--query", "--roots", item["path"]).splitlines()
 
     def pin(self, item):
         validate(item)
@@ -305,11 +307,22 @@ class Catalog:
             directory = Path(tmp)
             cache = directory / "cache"
             cache.mkdir()
-            nix("copy", "--to", cache.as_uri() + "?compression=zstd", item["path"],
+            # The signed binary cache is authenticated inside the encrypted envelope.
+            # Only the one-use public key is retained. It is never configured globally.
+            secret = directory / "signing.key"
+            public = directory / "signing.pub"
+            key_name = "nixflash-" + secrets.token_hex(12)
+            run("nix-store", "--generate-binary-cache-key", key_name, secret, public)
+            signing_key = public.read_text().strip()
+            uri = cache.as_uri() + "?compression=zstd&secret-key=" + secret.as_uri()[7:]
+            nix("copy", "--to", uri, item["path"],
                 timeout=86400, error="Export Nix interrompu. Contrôler l’espace disponible.")
+            secret.unlink()
             files = sorted(f for f in cache.rglob("*") if not f.is_dir())
+            require(all("Sig: " + key_name + ":" in f.read_text() for f in cache.glob("*.narinfo")),
+                    "Le cache produit ne contient pas les signatures requises.")
             require(len(list(cache.glob("*.narinfo"))) == len(sizes), "Export Nix incomplet.")
-            meta = dict(format=1, entry=item, sizes=sizes, files={})
+            meta = dict(format=1, entry=item, sizes=sizes, files={}, signing_key=signing_key)
             for file in files:
                 rel = str(file.relative_to(cache))
                 require(cache_name(rel) and regular(file), "Fichier de cache inattendu.")
@@ -367,7 +380,7 @@ class Catalog:
         item = meta["entry"]
         _, lock = revision(self.repo, item["revision"])
         require(lock == item["lock_sha256"], "Révision de l’archive incompatible avec ce projet.")
-        return item, meta["sizes"], fingerprint
+        return item, meta["sizes"], fingerprint, meta["signing_key"]
 
     def recover(self, action, filename, confirm):
         file = Path(filename)
@@ -377,18 +390,19 @@ class Catalog:
             require(re.fullmatch(HEX, confirm), "Vérifier cette archive avant la restauration.")
         with tempfile.TemporaryDirectory(dir=self.directory) as tmp:
             cache = Path(tmp) / "cache"
-            item, sizes, fingerprint = self.open_archive(file, cache, confirm, importing)
+            item, sizes, fingerprint, signer = self.open_archive(file, cache, confirm, importing)
             summary = dict(fingerprint=fingerprint, verified=dict(
                 id=item["id"], profile=item["profile"], revision=item["revision"],
                 bytes=sum(sizes.values())))
             if action == "unpack":
                 destination = self.directory / ("verified-" + secrets.token_hex(12))
                 cache.rename(destination)
-                return dict(summary, cache_uri=destination.as_uri(), path=item["path"])
+                return dict(summary, cache_uri=destination.as_uri(), path=item["path"], signing_key=signer)
             if action == "restore":
                 if not Path(item["path"]).exists():
                     capacity(Path("/nix/store"), sum(sizes.values()))
-                nix("copy", "--from", cache.as_uri(), item["path"], timeout=86400,
+                nix("--extra-trusted-public-keys", signer, "copy", "--from", cache.as_uri(),
+                    item["path"], timeout=86400,
                     error="Import refusé. Vérifier la confiance du démon Nix et l’espace libre (guide Caches).")
                 require(measure(item["path"]) == sizes, "Fermeture restaurée différente de l’archive.")
                 self.pin(item)
@@ -434,7 +448,7 @@ def unpack(tar, directory, write):
     require(header and header.name == "catalog.json" and header.isreg()
             and 0 < header.size <= 32 * BLOCK, "Manifeste absent ou trop grand.")
     meta = json.loads(tar.extractfile(header).read())
-    require(meta["format"] == 1)
+    require(meta["format"] == 1 and re.fullmatch(r"nixflash-[0-9a-f]{24}:[A-Za-z0-9+/]{43}=", meta["signing_key"]))
     item, sizes, files = validate(meta["entry"]), meta["sizes"], meta["files"]
     require(item["path"] in sizes and all(re.fullmatch(STORE, path)
             and type(size) is int and size >= 0 for path, size in sizes.items()))
