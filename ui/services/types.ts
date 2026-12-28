@@ -80,7 +80,20 @@ export interface ExportLocation {
   system_root?: string;
 }
 
+export interface CacheRequest {
+  path: string;
+  revision: string;
+  lock_sha256: string;
+  accepted: boolean;
+  action: 'list' | 'probe' | 'protect' | 'release' | 'pin' | 'archive' | 'verify' | 'restore';
+  profile: string;
+  id: string;
+  file: string;
+  confirm: string;
+}
+
 export interface NixFlashService {
+  cacheAction?(request: CacheRequest): Promise<string>;
   readonly mode: 'demo' | 'tauri';
   inspectProject(path: string): Promise<ProjectSnapshot>;
   listProfiles(path: string, consent: boolean, revision: string, lockSha256: string): Promise<Profile[]>;

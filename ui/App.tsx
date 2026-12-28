@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import CacheManager from './CacheManager';
 import BuildDashboard from './BuildDashboard';
 import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from './contracts';
 import { DemoService, demoService } from './services/demo';
@@ -30,6 +31,8 @@ export default function App({ service: initialService = defaultService }: AppPro
   const path = demo ? '/demo/nixflash' : localPath;
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
   const [consent, setConsent] = useState(false);
+  const [cacheOpen, setCacheOpen] = useState(false);
+  const cacheButton = useRef<HTMLButtonElement>(null);
   const [building, setBuilding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [eco, setEco] = useState(false);
@@ -103,6 +106,7 @@ export default function App({ service: initialService = defaultService }: AppPro
   const resetSource = () => {
     setProject(null);
     setConsent(false);
+    setCacheOpen(false);
     setEco(false);
     setNotify(false);
     setProfiles([]);
@@ -223,6 +227,9 @@ export default function App({ service: initialService = defaultService }: AppPro
     setInstallReport(await service.installVirtual(bundle, deviceId, 'boot-key', phrase, secondPhrase, plan));
   });
 
+  const canManage = !demo && !!service.cacheAction && !!project && !issue && consent;
+  const managing = cacheOpen && canManage;
+
   const next = () => {
     if (busy || (step === 2 && !demo)) return;
     setError('');
@@ -235,7 +242,14 @@ export default function App({ service: initialService = defaultService }: AppPro
     <div className="app-shell">
       <header className="topbar">
         <a className="brand" href="#main" aria-label="NixFlash"><span className="brand-mark">N</span><span>NixFlash</span></a>
-        <div className="header-actions"><span className="demo-badge">◈ {service.mode === 'demo' ? t('demo') : t('tauriMode')}</span><button className="language-button" onClick={() => setLanguage(language === 'fr' ? 'en' : 'fr')}>{t('language')}</button></div>
+        <div className="header-actions">
+          {canManage && !managing && <button className="cache-open" disabled={busy} ref={cacheButton}
+            onClick={() => setCacheOpen(true)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+              <ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0" />
+            </svg>{language === 'fr' ? 'Caches du projet' : 'Project caches'}
+          </button>}
+          <span className="demo-badge">◈ {service.mode === 'demo' ? t('demo') : t('tauriMode')}</span><button className="language-button" onClick={() => setLanguage(language === 'fr' ? 'en' : 'fr')}>{t('language')}</button></div>
       </header>
       <main id="main" className="main-grid">
         <aside className="sidebar">
@@ -246,7 +260,15 @@ export default function App({ service: initialService = defaultService }: AppPro
           </ol>
           <div className="trust-card"><strong>{t('trustTitle')}</strong><p>{t('trustBody')}</p></div>
         </aside>
-        <section className="workspace" aria-live={building && !demo ? 'off' : 'polite'}>
+        {managing && project && <section className="workspace">
+          <CacheManager key={JSON.stringify([path, project.revision, project.lock_sha256])}
+            service={service} project={project} path={path} accepted={consent} language={language}
+            selected={profile?.id} onBack={() => {
+              setCacheOpen(false);
+              requestAnimationFrame(() => cacheButton.current?.focus());
+            }} />
+        </section>}
+        {!managing && <section className="workspace" aria-live={building && !demo ? 'off' : 'polite'}>
           {building && !demo && profile && <BuildDashboard service={service} profile={profile} language={language}
             eco={eco} notify={notify} cancelling={cancelling} onCancel={cancel} />}
           <fieldset disabled={busy}>
@@ -333,7 +355,7 @@ export default function App({ service: initialService = defaultService }: AppPro
           </Section>}
           </fieldset>
           {error && <div className="error-banner" role="alert"><strong>{t('operationRefused')} · {error}</strong><span>{t(recovery[error] ?? 'recovery')}</span>{diagnostic && <pre aria-label={t('diagnostic')}>{JSON.stringify(diagnostic, null, 2)}</pre>}</div>}
-        </section>
+        </section>}
       </main>
     </div>
   );
