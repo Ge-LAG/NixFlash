@@ -177,30 +177,21 @@ impl Outcome {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::{fs, os::unix::fs::symlink};
 
     #[test]
     fn temporary_hold_releases_on_drop_and_rejects_an_unconfirmed_profile() {
         let tmp = tempfile::tempdir().unwrap();
         let program = tmp.path().join("ctl");
         let done = tmp.path().join("ctl.done");
+        // Use an immutable executable. Rewriting a script while other tests
+        // fork can leave a transient writable descriptor (ETXTBSY).
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixture = root.join("tests/fixtures/powerctl.sh");
+        symlink(fixture, &program).unwrap();
+        let value = tmp.path().join("ctl.profile");
         let fake = |profile: &str| {
-            fs::write(
-                &program,
-                format!(
-                    r#"#!/bin/sh
-case "$1" in
- get) echo '{profile}' ;;
- launch) [ "$2" = "--profile" ] && [ "$3" = "power-saver" ] || exit 1
-         "$8" || exit 3
-         echo done > "$0.done" ;;
- *) exit 2 ;;
-esac
-"#
-                ),
-            )
-            .unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(&value, format!("{profile}\n")).unwrap();
         };
         fake("power-saver");
         let reader = system_tool("cat").expect("cat");
