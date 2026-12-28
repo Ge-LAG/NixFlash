@@ -494,12 +494,13 @@ fn run(cli: Cli) -> Result<()> {
             inspect,
             reuse,
             dashboard,
-        } => pi::run(&project, &profile, output, imager, inspect, reuse, dashboard).map_err(
-            |error| {
-                eprintln!("Préparation Pi interrompue • {error}");
-                error
-            },
-        ),
+        } => pi::run(
+            &project, &profile, output, imager, inspect, reuse, dashboard,
+        )
+        .map_err(|error| {
+            eprintln!("Préparation Pi interrompue • {error}");
+            error
+        }),
         Commands::Inspect { project } => print_json(&inspect_project(&project)?),
         Commands::Profiles {
             project,

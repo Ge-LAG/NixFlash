@@ -30,15 +30,19 @@ const status: BuildStatus = {
   profile: 'power-saver', eco_requested: true, eco_active: true,
 };
 
-function inspect(changes: Partial<ProjectSnapshot> = {}) {
+function inspect(changes: Partial<ProjectSnapshot> = {}, service = new TauriService()) {
   ipc.mockResolvedValueOnce({ ...snapshot, ...changes });
-  render(<App service={new TauriService()} />);
+  render(<App service={service} />);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: path } });
   fireEvent.click(button('Inspecter le projet'));
 }
 
-async function selectProfile() {
-  inspect();
+async function selectProfile(monitor = true) {
+  const service = new TauriService();
+  // On slow runners a dashboard poll may consume a queued IPC response.
+  // Keep the command sequence independent of polling outside monitor tests.
+  if (!monitor) service.buildStatus = async () => null;
+  inspect({}, service);
   fireEvent.click(await screen.findByRole('checkbox'));
   ipc.mockResolvedValueOnce([profile]);
   fireEvent.click(button('Profils compatibles'));
@@ -69,7 +73,7 @@ describe('Local Nix project', () => {
   });
 
   it('exports a real profile before requesting Imager by digest, without a device argument', async () => {
-    await selectProfile();
+    await selectProfile(false);
     ipc.mockResolvedValueOnce(manifest).mockResolvedValueOnce({ image_path: '/test/pi.img', manifest_path: '/test/pi.json' });
     fireEvent.click(button('Construire et exporter'));
     await screen.findByText('/test/pi.img');
@@ -92,7 +96,7 @@ describe('Local Nix project', () => {
   });
 
   it('refuses a synthetic result for a real project', async () => {
-    await selectProfile();
+    await selectProfile(false);
     ipc.mockResolvedValueOnce({ ...manifest, builder: 'synthetic' });
     fireEvent.click(button('Construire et exporter'));
     expect(await screen.findByRole('alert')).toHaveTextContent('verification_failed');
@@ -101,7 +105,7 @@ describe('Local Nix project', () => {
   });
 
   it('allows cancellation and prevents navigation during the build', async () => {
-    await selectProfile();
+    await selectProfile(false);
     let cancel!: () => void;
     const operation = new Promise((_, reject) => {
       cancel = () => reject({ phase: 'build', code: 'cancelled', action: 'resume_with_new_operation' });
@@ -143,7 +147,7 @@ describe('Local Nix project', () => {
   });
 
   it('explains how to retry if the initial power saver hold is unavailable', async () => {
-    await selectProfile();
+    await selectProfile(false);
     fireEvent.click(screen.getByRole('checkbox', { name: /Mode éco temporaire/ }));
     ipc.mockRejectedValueOnce({ phase: 'build', code: 'eco_unavailable', action: 'check_profile_or_disable_eco' });
     fireEvent.click(button('Construire et exporter'));

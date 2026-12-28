@@ -358,7 +358,11 @@ impl NixBuilder {
         let workspace = request.workspace.canonicalize()?;
         let home = workspace.join("home");
         fs::create_dir(&home)?;
-        freeze_project(&request.snapshot, &request.consent, &workspace.join("source"))?;
+        freeze_project(
+            &request.snapshot,
+            &request.consent,
+            &workspace.join("source"),
+        )?;
         let version = self.version(&home, cancel)?;
         Ok((workspace, version))
     }
