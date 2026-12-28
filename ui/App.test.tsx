@@ -21,7 +21,8 @@ describe('NixFlash UX', () => {
   });
 
   it('keeps every device unselected and explains protection without color', async () => {
-    render(<App service={new DemoService()} />);
+    const service = Object.assign(new DemoService(), { buildStatus: vi.fn() });
+    render(<App service={service} />);
     fireEvent.click(screen.getByRole('button', { name: 'Inspecter le projet' }));
     await screen.findByText(/0123456789ab/);
     fireEvent.click(screen.getByRole('checkbox'));
@@ -30,8 +31,10 @@ describe('NixFlash UX', () => {
     const profile = await screen.findByRole('button', { name: /Raspberry Pi 5 — HDMI/ });
     fireEvent.click(profile);
     fireEvent.click(screen.getByRole('button', { name: /Continuer/ }));
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Construire et exporter' }));
     await screen.findByText(/a{64}/);
+    expect(service.buildStatus).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Continuer/ }));
     await screen.findAllByText('NixFlash Virtual USB');
     const radios = screen.getAllByRole('radio');

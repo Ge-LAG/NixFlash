@@ -130,4 +130,20 @@ target_attribute = "packages.{system}.sd"
         b"NixFlash offline fixture - not bootable"
     );
     assert!(!inspect_project(&root).unwrap().dirty);
+    // The tracked path must accept a cache hit, even with no progress events.
+    let tracked = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let monitor = nixflash_core::monitor::BuildMonitor::new(false);
+    let repeated = monitor
+        .run(
+            NixBuilder::default(),
+            &BuildRequest {
+                workspace: tracked.path().to_owned(),
+                ..request
+            },
+            out.path(),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(repeated.manifest, manifest);
 }

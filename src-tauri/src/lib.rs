@@ -3,7 +3,8 @@ mod commands;
 mod engine;
 
 pub use engine::{
-    DeviceInventory, Engine, EngineError, EngineResult, ExportLocation, InstallCommand,
+    BuildOptions, DeviceInventory, Engine, EngineError, EngineResult, ExportLocation,
+    InstallCommand,
 };
 
 #[cfg(feature = "desktop")]
@@ -30,6 +31,7 @@ pub fn run() {
             commands::inspect_project,
             commands::list_profiles,
             commands::build_and_export,
+            commands::build_status,
             commands::cancel_build,
             commands::open_imager,
             commands::list_devices,

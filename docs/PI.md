@@ -65,6 +65,8 @@ bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --imager
 
 Saisir les douze caractères demandés de la révision pour autoriser la construction. Seul un dépôt lu et approuvé doit être évalué. Saisir `IMAGER` après l’export pour proposer l’image vérifiée. Le lanceur crée un dossier privé `nixflash-…` dans le dossier personnel. Pour une destination différente, ajouter `--output` avec un dossier absolu existant hors du clone cible. Sans `--imager`, la commande s’arrête après la relecture. Le dossier exporté est conservé même si l’ouverture d’Imager échoue.
 
+Pour une longue construction, le [suivi en direct](SUIVI.md) apparaît automatiquement en terminal interactif. Les cases « Mode éco temporaire » et « Me prévenir à la fin » correspondent aux options `--eco` et `--notify`. Elles concernent uniquement cette opération sur l’ordinateur hôte. En cas de refus du mode Éco, consulter le profil actif avant de relancer.
+
 ## 4. Écrire et vérifier la carte
 
 Confirmer d’abord qu’une sauvegarde indépendante est lisible. Débrancher les supports de sauvegarde. Identifier la microSD en comparant l’inventaire avant et après connexion. En cas d’ambiguïté, interrompre l’opération.

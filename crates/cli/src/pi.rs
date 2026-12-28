@@ -1,12 +1,11 @@
 use super::{consent, existing_directory, print_json, ExportOutput, Result};
 use nixflash_core::{
-    export_image, imager::prepare_catalog, inspect_project, require_ready, verify_export,
-    Architecture, BuildRequest, CoreError, ImageBuilder, NixBuilder, ProfileKind,
+    imager::prepare_catalog, inspect_project, require_ready, Architecture, BuildRequest, CoreError,
+    NixBuilder, ProfileKind,
 };
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
 
 fn confirm(prompt: &str, phrase: &str) -> Result<()> {
     eprint!("{prompt} • saisir {phrase} pour continuer, Entrée pour annuler > ");
@@ -24,6 +23,7 @@ pub(super) fn run(
     output: Option<PathBuf>,
     imager: bool,
     inspect: bool,
+    dashboard: super::dashboard::Options,
 ) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
@@ -73,12 +73,9 @@ pub(super) fn run(
         profile,
         workspace: workspace.path().to_path_buf(),
     };
-    let cancel = AtomicBool::new(false);
     eprintln!(
         "Construction Nix en cours. Les téléchargements et compilations ARM64 peuvent être longs."
     );
-    let built = NixBuilder::default().build(&request, &cancel)?;
-    eprintln!("Export de l’image brute et calcul SHA-256…");
     let dir = tempfile::Builder::new()
         .prefix("nixflash-")
         .tempdir_in(destination)?;
@@ -87,7 +84,7 @@ pub(super) fn run(
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
     }
-    let exported = export_image(&built, dir.path(), &cancel)?;
+    let exported = dashboard.run(NixBuilder::default(), &request, dir.path())?;
     let _saved = dir.keep();
     eprintln!(
         "Image {:?}\nManifeste {:?}\nSHA-256 {}",
@@ -127,8 +124,6 @@ pub(super) fn run(
             return Err(CoreError::BuilderUnavailable("Imager a renvoyé une erreur".into()).into());
         }
         eprintln!("Imager fermé. Aucun résultat de copie ou de démarrage déduit.");
-    } else if verify_export(&exported.image_path, &exported.manifest_path)? != exported.manifest {
-        return Err(CoreError::InvalidManifest.into());
     }
     print_json(&ExportOutput {
         manifest: exported.manifest,

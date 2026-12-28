@@ -1,3 +1,4 @@
+mod dashboard;
 mod pi;
 
 use clap::{Parser, Subcommand};
@@ -46,8 +47,10 @@ enum Commands {
         #[arg(long)]
         imager: bool,
         /// Lire et contrôler uniquement le projet et le profil sélectionné.
-        #[arg(long, conflicts_with = "imager")]
+        #[arg(long, conflicts_with_all = ["imager", "eco", "notify", "progress", "no_progress"])]
         inspect: bool,
+        #[command(flatten)]
+        dashboard: dashboard::Options,
     },
     Inspect {
         project: PathBuf,
@@ -67,10 +70,12 @@ enum Commands {
         output: PathBuf,
         #[arg(long)]
         accept: bool,
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["eco", "notify", "progress", "no_progress"])]
         synthetic: bool,
         #[arg(long)]
         nix_program: Option<PathBuf>,
+        #[command(flatten)]
+        dashboard: dashboard::Options,
     },
     Verify {
         image: PathBuf,
@@ -485,7 +490,8 @@ fn run(cli: Cli) -> Result<()> {
             output,
             imager,
             inspect,
-        } => pi::run(&project, &profile, output, imager, inspect).map_err(|error| {
+            dashboard,
+        } => pi::run(&project, &profile, output, imager, inspect, dashboard).map_err(|error| {
             eprintln!("Préparation Pi interrompue • {error}");
             error
         }),
@@ -508,6 +514,7 @@ fn run(cli: Cli) -> Result<()> {
             accept,
             synthetic,
             nix_program,
+            dashboard,
         } => {
             existing_directory(&output)?;
             let snapshot = inspect_project(&project)?;
@@ -525,15 +532,15 @@ fn run(cli: Cli) -> Result<()> {
                 workspace: workspace.path().to_path_buf(),
             };
             let cancel = std::sync::atomic::AtomicBool::new(false);
-            let built = if synthetic {
-                SyntheticBuilder::default().build(&request, &cancel)?
+            let exported = if synthetic {
+                let built = SyntheticBuilder::default().build(&request, &cancel)?;
+                export_image(&built, &output, &cancel)?
             } else {
-                match nix_program {
-                    Some(program) => NixBuilder::with_program(program).build(&request, &cancel)?,
-                    None => NixBuilder::default().build(&request, &cancel)?,
-                }
+                let builder = nix_program
+                    .map(NixBuilder::with_program)
+                    .unwrap_or_default();
+                dashboard.run(builder, &request, &output)?
             };
-            let exported = export_image(&built, &output, &cancel)?;
             print_json(&ExportOutput {
                 manifest: exported.manifest,
                 image_path: exported.image_path,

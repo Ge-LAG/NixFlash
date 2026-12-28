@@ -53,6 +53,7 @@ fn desktop_requires_consent_before_nix_and_rejects_replaced_metadata() {
     let project_path = temp.path().join("project with spaces");
     project(&project_path);
     let engine = Engine::new(temp.path().join("engine")).unwrap();
+    assert!(engine.build_status().is_none());
     let snapshot = engine.inspect_project(&project_path).unwrap();
     let build = |accepted, synthetic| {
         engine.build_export(
@@ -69,8 +70,10 @@ fn desktop_requires_consent_before_nix_and_rejects_replaced_metadata() {
         "consent_required"
     );
     assert_eq!(fs::read_dir(temp.path().join("engine")).unwrap().count(), 0);
+    assert!(engine.build_status().is_none());
 
     let manifest = build(true, true).unwrap();
+    assert!(engine.build_status().is_none());
     let location = engine.export_location(&manifest.sha256).unwrap();
     let original = fs::read_to_string(&location.manifest_path).unwrap();
     let altered = original.replace("PC UEFI", "Other system");

@@ -22,11 +22,18 @@ fn regular_file(path: &Path) -> Result<fs::File, CoreError> {
 }
 
 pub fn hash_raw_file(path: &Path) -> Result<(u64, String), CoreError> {
+    hash_cancellable(path, &AtomicBool::new(false))
+}
+
+fn hash_cancellable(path: &Path, cancel: &AtomicBool) -> Result<(u64, String), CoreError> {
     let mut file = regular_file(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 131072];
     let mut size = 0u64;
     loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err(CoreError::Cancelled);
+        }
         let count = match file.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => count,
@@ -126,12 +133,20 @@ pub fn export_image(
 }
 
 pub fn verify_export(image_path: &Path, manifest_path: &Path) -> Result<ImageManifest, CoreError> {
+    verify_cancellable(image_path, manifest_path, &AtomicBool::new(false))
+}
+
+pub(crate) fn verify_cancellable(
+    image_path: &Path,
+    manifest_path: &Path,
+    cancel: &AtomicBool,
+) -> Result<ImageManifest, CoreError> {
     let manifest_file = regular_file(manifest_path)?;
     let manifest: ImageManifest = serde_json::from_reader(manifest_file)?;
     if manifest.format_version != MANIFEST_FORMAT_VERSION {
         return Err(CoreError::InvalidManifest);
     }
-    let (size, sha256) = hash_raw_file(image_path)?;
+    let (size, sha256) = hash_cancellable(image_path, cancel)?;
     if size != manifest.size_bytes || sha256 != manifest.sha256 {
         return Err(CoreError::InvalidManifest);
     }
@@ -174,6 +189,17 @@ mod tests {
             fs::write(&built.path, zstd::stream::encode_all(&data[..], 3).unwrap()).unwrap();
         }
         (project_temp, workspace, built)
+    }
+
+    #[test]
+    fn readback_can_be_cancelled_before_success() {
+        let out = tempfile::tempdir().unwrap();
+        let file = out.path().join("input");
+        fs::write(&file, "fixture").unwrap();
+        assert!(matches!(
+            hash_cancellable(&file, &AtomicBool::new(true)),
+            Err(CoreError::Cancelled)
+        ));
     }
 
     #[test]

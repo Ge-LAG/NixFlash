@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import App from './App';
-import type { ImageManifest, Profile, ProjectSnapshot } from './contracts';
+import type { BuildStatus, ImageManifest, Profile, ProjectSnapshot } from './contracts';
 import { TauriService } from './services/tauri';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -23,6 +23,12 @@ const manifest: ImageManifest = {
   size_bytes: 4096, sha256: 'a'.repeat(64),
 };
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const status: BuildStatus = {
+  phase: 'building', elapsed_secs: 3723,
+  host: { cpu_percent: 67.5, temperature_c: 70, memory_used_bytes: 4 * 2 ** 30, memory_total_bytes: 16 * 2 ** 30, power_w: 44, power_source: 'amdgpu' },
+  activity: { component: 'linux-6.12', building: 1, downloading: 3, built: 4, expected: 9 },
+  profile: 'power-saver', eco_requested: true, eco_active: true,
+};
 
 function inspect(changes: Partial<ProjectSnapshot> = {}) {
   ipc.mockResolvedValueOnce({ ...snapshot, ...changes });
@@ -69,6 +75,7 @@ describe('Local Nix project', () => {
     await screen.findByText('/test/pi.img');
     expect(ipc).toHaveBeenNthCalledWith(3, 'build_and_export', {
       path, profileId: 'pi5', revision: snapshot.revision, lockSha256: snapshot.lock_sha256, accepted: true,
+      eco: false, notify: false,
     });
     expect(ipc).toHaveBeenCalledTimes(4);
     expect(screen.queryByRole('button', { name: /Continuer/ })).not.toBeInTheDocument();
@@ -106,5 +113,103 @@ describe('Local Nix project', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Construction annulée');
     expect(ipc).toHaveBeenLastCalledWith('cancel_build', {});
     expect(button('Construire et exporter')).toBeEnabled();
+  });
+
+  it('only requests energy and notification options after opt-in and reports measured activity in either language', async () => {
+    await selectProfile();
+    for (const option of screen.getAllByRole('checkbox')) {
+      expect(option).not.toBeChecked();
+      fireEvent.click(option);
+    }
+    ipc.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(status);
+    fireEvent.click(button('Construire et exporter'));
+    expect(ipc).toHaveBeenCalledWith('build_and_export', expect.objectContaining({ eco: true, notify: true }));
+    await screen.findByText('linux-6.12');
+    expect(ipc).toHaveBeenCalledWith('build_status');
+    expect(screen.getByRole('timer')).toHaveTextContent('01:02:03');
+    expect(screen.getByRole('progressbar', { name: 'Constructions terminées' })).toHaveAttribute('value', '4');
+    expect(screen.getByText('67,5 %')).toBeVisible();
+    expect(screen.getByText('70 °C')).toBeVisible();
+    expect(screen.getByText('4 / 16 Gio')).toBeVisible();
+    expect(screen.getByText('Puissance AMDGPU (GPU/APU)')).toBeVisible();
+    expect(screen.getByText('44 W')).toBeVisible();
+    expect(screen.getByText('Éco')).toBeVisible();
+    expect(screen.getByText('Notification de fin demandée')).toBeVisible();
+    fireEvent.click(button('English'));
+    expect(screen.getByText('67.5 %')).toBeVisible();
+    expect(screen.getByText('Power saver')).toBeVisible();
+    expect(screen.getByText('4 / 16 GiB')).toBeVisible();
+    expect(button('Cancel build')).toBeEnabled();
+  });
+
+  it('explains how to retry if the initial power saver hold is unavailable', async () => {
+    await selectProfile();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mode éco temporaire/ }));
+    ipc.mockRejectedValueOnce({ phase: 'build', code: 'eco_unavailable', action: 'check_profile_or_disable_eco' });
+    fireEvent.click(button('Construire et exporter'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/décochez.*relancez la construction/);
+    expect(screen.getByRole('checkbox', { name: /Mode éco temporaire/ })).toBeChecked();
+    expect(button('Construire et exporter')).toBeEnabled();
+    expect(ipc).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets the build finish through a monitoring error and does not expose raw IPC errors', async () => {
+    await selectProfile();
+    let finish!: (value: ImageManifest) => void;
+    ipc.mockReturnValueOnce(new Promise<ImageManifest>(resolve => { finish = resolve; }))
+      .mockRejectedValueOnce(new Error('/private/detail'))
+      .mockResolvedValueOnce({ image_path: '/test/pi.img', manifest_path: '/test/pi.json' });
+    fireEvent.click(button('Construire et exporter'));
+    await screen.findByText(/Suivi temporairement indisponible/);
+    expect(screen.queryByText(/private/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(button('Annuler la construction')).toBeEnabled();
+    await act(async () => finish(manifest));
+    expect(screen.getByText('/test/pi.img')).toBeVisible();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+  });
+
+  it('ignores a delayed status after cancellation', async () => {
+    await selectProfile();
+    let cancel!: () => void;
+    let respond!: (s: BuildStatus) => void;
+    ipc.mockReturnValueOnce(new Promise((_, reject) => {
+      cancel = () => reject({ phase: 'build', code: 'cancelled', action: 'resume_with_new_operation' });
+    })).mockReturnValueOnce(new Promise<BuildStatus>(resolve => { respond = resolve; }))
+      .mockImplementationOnce(async () => { cancel(); });
+    fireEvent.click(button('Construire et exporter'));
+    await waitFor(() => expect(ipc).toHaveBeenCalledWith('build_status'));
+    fireEvent.click(button('Annuler la construction'));
+    await screen.findByRole('alert');
+    await act(async () => respond(status));
+    expect(screen.queryByText('linux-6.12')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Construction annulée');
+  });
+
+  it('resumes polling after missing status without inventing values, a total or an eco hold', async () => {
+    await selectProfile();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mode éco temporaire/ }));
+    ipc.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(null).mockResolvedValueOnce({
+      ...status, profile: 'balanced', eco_active: false,
+      host: { cpu_percent: 0, temperature_c: null, memory_used_bytes: null, memory_total_bytes: null, power_w: null, power_source: null },
+      activity: { ...status.activity, expected: null },
+    }).mockResolvedValueOnce({ ...status, phase: 'verifying' });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(button('Construire et exporter'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(screen.getByText(/Suivi temporairement indisponible/)).toBeVisible();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(screen.getByText('0 %')).toBeVisible();
+      expect(screen.getAllByText('Indisponible')).toHaveLength(2);
+      expect(screen.getByText(/mode éco demandé n’est pas confirmé/)).toBeVisible();
+      expect(screen.getByText('Équilibré')).toBeVisible();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.queryByText(/AMDGPU/)).not.toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(screen.getByRole('status')).toHaveTextContent('Relecture');
+      expect(screen.queryByText('linux-6.12')).not.toBeInTheDocument();
+      expect(screen.queryByText(/mode éco demandé n’est pas confirmé/)).not.toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
   });
 });

@@ -1,8 +1,12 @@
+pub mod activity;
 mod builder;
 mod diagnostic;
 mod error;
 mod export;
+mod host;
 pub mod imager;
+pub mod monitor;
+mod power;
 mod project;
 mod types;
 

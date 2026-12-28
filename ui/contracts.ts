@@ -3,6 +3,29 @@ export type ProfileKind = 'sd_card' | 'installer';
 export type ImageEncoding = 'raw' | 'zstd';
 export type BuilderKind = 'nix' | 'synthetic';
 
+export interface BuildStatus {
+  phase: 'preparing' | 'building' | 'exporting' | 'verifying';
+  elapsed_secs: number;
+  activity: {
+    component: string | null;
+    building: number;
+    downloading: number;
+    built: number;
+    expected: number | null;
+  };
+  host: {
+    cpu_percent: number | null;
+    temperature_c: number | null;
+    memory_used_bytes: number | null;
+    memory_total_bytes: number | null;
+    power_w: number | null;
+    power_source: string | null;
+  };
+  profile: string | null;
+  eco_requested: boolean;
+  eco_active: boolean;
+}
+
 export interface Profile {
   id: string;
   name: string;

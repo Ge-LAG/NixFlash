@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import BuildDashboard from './BuildDashboard';
 import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from './contracts';
 import { DemoService, demoService } from './services/demo';
 import defaultService from './services';
@@ -31,6 +32,9 @@ export default function App({ service: initialService = defaultService }: AppPro
   const [consent, setConsent] = useState(false);
   const [building, setBuilding] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [eco, setEco] = useState(false);
+  const [notify, setNotify] = useState(false);
+  const buildId = useRef(0);
   const [imagerRequested, setImagerRequested] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -94,6 +98,8 @@ export default function App({ service: initialService = defaultService }: AppPro
   const resetSource = () => {
     setProject(null);
     setConsent(false);
+    setEco(false);
+    setNotify(false);
     setProfiles([]);
     setProfile(null);
     resetOutput();
@@ -115,10 +121,11 @@ export default function App({ service: initialService = defaultService }: AppPro
   const build = () => run(async () => {
     if (!profile || !project || !consent || issue) return;
     resetOutput();
+    buildId.current++;
     setBuilding(true);
     setCancelling(false);
     try {
-      const result = await service.buildAndExport(path, profile.id, consent, project.revision, project.lock_sha256);
+      const result = await service.buildAndExport(path, profile.id, consent, project.revision, project.lock_sha256, !demo && eco, !demo && notify);
       if (result.builder !== (demo ? 'synthetic' : 'nix') || result.profile_id !== profile.id
         || result.source_revision !== project.revision || result.lock_sha256 !== project.lock_sha256
         || result.profile_kind !== profile.kind || result.architecture !== profile.architecture
@@ -128,16 +135,24 @@ export default function App({ service: initialService = defaultService }: AppPro
       }
       if (!demo) setLocation(await service.exportLocation(result));
       setManifest(result);
+      setError('');
     } finally {
+      buildId.current++;
       setBuilding(false);
     }
   });
 
   const cancel = async () => {
-    if (!building || !service.cancelBuild) return;
+    if (!building || cancelling || !service.cancelBuild) return;
+    const id = buildId.current;
+    setError('');
     setCancelling(true);
     try { await service.cancelBuild(); }
-    catch { setCancelling(false); setError('cancel_failed'); }
+    catch {
+      if (id !== buildId.current) return;
+      setCancelling(false);
+      setError('cancel_failed');
+    }
   };
 
   const openImager = () => run(async () => {
@@ -224,7 +239,9 @@ export default function App({ service: initialService = defaultService }: AppPro
           </ol>
           <div className="trust-card"><strong>{t('trustTitle')}</strong><p>{t('trustBody')}</p></div>
         </aside>
-        <section className="workspace" aria-live="polite">
+        <section className="workspace" aria-live={building && !demo ? 'off' : 'polite'}>
+          {building && !demo && profile && <BuildDashboard service={service} profile={profile} language={language}
+            eco={eco} notify={notify} cancelling={cancelling} onCancel={cancel} />}
           <fieldset disabled={busy}>
           {step === 0 && <Section title={t('projectTitle')} help={demo ? t('demoHelp') : t('projectHelp')}>
             {initialService.mode === 'tauri' && <button className="text-button" onClick={() => { resetSource(); setPreview(!preview); }}>{demo ? t('returnLocal') : t('tryDemo')}</button>}
@@ -243,9 +260,16 @@ export default function App({ service: initialService = defaultService }: AppPro
             <div className="profile-grid">{profiles.map(item => <button key={item.id} className={'profile-card ' + (profile?.id === item.id ? 'selected' : '')} onClick={() => { resetOutput(); setProfile(item); }} aria-pressed={profile?.id === item.id}><span className="arch">{item.architecture} · {item.encoding}</span><strong>{item.name}</strong><span>{profileDescription(item)}</span><code>{item.target_attribute}</code><small>{item.kind === 'sd_card' ? t('directCard') : t('installerCard')}</small></button>)}</div>
             <Nav onBack={() => setStep(0)} onNext={() => setStep(2)} nextLabel={t('continue')} disabled={!profile} t={t} />
           </Section>}
-          {step === 2 && <Section title={t('exportTitle')} help={t('exportHelp')}>
+          {step === 2 && building && !demo && <Nav onBack={() => setStep(1)} t={t} />}
+          {step === 2 && (demo || !building) && <Section title={t('exportTitle')} help={t('exportHelp')}>
             <div className="warning"><span aria-hidden="true">!</span><div><strong>{demo ? t('syntheticOnly') : t('realBuildWarning')}</strong><p>{project?.name} · {project?.revision.slice(0, 12)}</p><p>{profile?.name} · {profile?.target_attribute}</p></div></div>
-            <button className="primary" onClick={build} disabled={busy || !consent}>{building ? (demo ? t('building') : t('nixBuilding')) : t('build')}</button>
+            {!demo && <div className="build-options">
+              <label className="consent"><input type="checkbox" checked={eco} onChange={event => setEco(event.target.checked)} />
+                <span><strong>{t('ecoOption')}</strong><small>{t('ecoHelp')}</small></span></label>
+              <label className="consent"><input type="checkbox" checked={notify} onChange={event => setNotify(event.target.checked)} />
+                <span><strong>{t('notifyOption')}</strong><small>{t('notifyHelp')}</small></span></label>
+            </div>}
+            <button className="primary" onClick={build} disabled={busy || !consent}>{building ? t('building') : t('build')}</button>
             {manifest && <article className="manifest"><h3>{t('manifest')} · {manifest.profile_name}</h3><dl>
               <div><dt>{t('builder')}</dt><dd>{manifest.builder} {manifest.nix_version}</dd></div>
               <div><dt>{t('revision')}</dt><dd><code>{manifest.source_revision}</code></dd></div>
@@ -293,7 +317,6 @@ export default function App({ service: initialService = defaultService }: AppPro
             <Nav onBack={() => { selectDevice(''); setBundle(null); setStep(3); }} t={t} />
           </Section>}
           </fieldset>
-          {building && !demo && service.cancelBuild && <button className="secondary" onClick={cancel} disabled={cancelling}>{cancelling ? t('cancelling') : t('cancel')}</button>}
           {error && <div className="error-banner" role="alert"><strong>{t('operationRefused')} · {error}</strong><span>{t(recovery[error] ?? 'recovery')}</span>{diagnostic && <pre aria-label={t('diagnostic')}>{JSON.stringify(diagnostic, null, 2)}</pre>}</div>}
         </section>
       </main>
@@ -304,6 +327,7 @@ export default function App({ service: initialService = defaultService }: AppPro
 const recovery: Record<string, MessageKey> = {
   invalid_project: 'projectHelp', consent_required: 'reinspect', builder_unavailable: 'installNix',
   build_failed: 'checkNix', ambiguous_output: 'checkOutput', cancelled: 'cancelled',
+  eco_unavailable: 'ecoUnavailable',
   unsupported: 'imagerUnavailable', verification_failed: 'invalidImage', cancel_failed: 'cancelFailed',
 };
 

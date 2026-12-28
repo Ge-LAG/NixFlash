@@ -8,6 +8,8 @@ pub enum CoreError {
     ConsentRequired,
     #[error("opération annulée")]
     Cancelled,
+    #[error("mode Éco non confirmé, vérifier powerprofilesctl ou relancer sans --eco")]
+    EcoUnavailable,
     #[error("constructeur indisponible: {0}")]
     BuilderUnavailable(String),
     #[error("construction Nix échouée: {0}")]

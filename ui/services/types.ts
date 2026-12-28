@@ -1,4 +1,4 @@
-import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
+import type { BuildStatus, DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
 
 export type DeviceKind = 'virtual_file' | 'usb' | 'sd' | 'unknown';
 export type ProtectionReason = 'system_disk' | 'source_disk' | 'internal' | 'mounted' | 'active' | 'read_only' | 'ambiguous_identity' | 'raid_member' | 'encrypted_member' | 'too_small' | 'image_changed' | 'confirmation_expired' | 'unsupported';
@@ -83,7 +83,8 @@ export interface NixFlashService {
   readonly mode: 'demo' | 'tauri';
   inspectProject(path: string): Promise<ProjectSnapshot>;
   listProfiles(path: string, consent: boolean, revision: string, lockSha256: string): Promise<Profile[]>;
-  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string): Promise<ImageManifest>;
+  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, eco?: boolean, notify?: boolean): Promise<ImageManifest>;
+  buildStatus?(): Promise<BuildStatus | null>;
   cancelBuild?(): Promise<void>;
   openImager?(manifest: ImageManifest): Promise<void>;
   exportLocation(manifest: ImageManifest): Promise<ExportLocation>;

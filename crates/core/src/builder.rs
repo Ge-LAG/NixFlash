@@ -1,3 +1,4 @@
+use crate::activity::{SharedActivity, Tracker};
 use crate::project::{freeze_project, verify_unchanged, TOOL_PATH};
 use crate::{
     validate_consent, BuilderKind, BuiltImage, Consent, CoreError, ImageEncoding, Profile,
@@ -38,19 +39,30 @@ pub trait ImageBuilder: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct NixBuilder {
     program: PathBuf,
+    activity: Option<SharedActivity>,
 }
 
 impl Default for NixBuilder {
     fn default() -> Self {
         Self {
             program: PathBuf::from("nix"),
+            activity: None,
         }
     }
 }
 
 impl NixBuilder {
     pub fn with_program(program: PathBuf) -> Self {
-        Self { program }
+        Self {
+            program,
+            activity: None,
+        }
+    }
+
+    /// Use a separate activity snapshot for each concurrent build.
+    pub fn with_activity(mut self, activity: SharedActivity) -> Self {
+        self.activity = Some(activity);
+        self
     }
 
     fn command(&self, home: &Path) -> Command {
@@ -68,7 +80,8 @@ impl NixBuilder {
     }
 
     fn version(&self, home: &Path, cancel: &AtomicBool) -> Result<String, CoreError> {
-        let (status, stdout, _) = run_cancellable(self.command(home).arg("--version"), cancel)?;
+        let (status, stdout, _) =
+            run_cancellable(self.command(home).arg("--version"), cancel, None)?;
         let version = String::from_utf8_lossy(&stdout);
         let version = version.trim();
         if !status.success()
@@ -152,14 +165,21 @@ fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreEr
 
 // Keep only the tail of stderr. Always drain both pipes, including after
 // overflow, to avoid blocking a builder that emits a long dependency log.
-fn diagnostic_tail(mut reader: impl Read) -> io::Result<Vec<u8>> {
+fn diagnostic_tail(mut reader: impl Read, activity: Option<SharedActivity>) -> io::Result<Vec<u8>> {
     const LIMIT: usize = 32 * 1024;
+    let mut tracker = activity.map(Tracker::new);
     let mut tail = Vec::with_capacity(LIMIT);
     let mut buffer = [0; 8192];
     loop {
-        let len = reader.read(&mut buffer)?;
+        let len = match reader.read(&mut buffer) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         if len == 0 {
             return Ok(tail);
+        }
+        if let Some(tracker) = &mut tracker {
+            tracker.feed(&buffer[..len]);
         }
         tail.drain(..(tail.len() + len).saturating_sub(LIMIT));
         tail.extend_from_slice(&buffer[..len]);
@@ -188,6 +208,7 @@ fn build_failure(code: Option<i32>, stderr: &[u8]) -> CoreError {
 fn run_cancellable(
     command: &mut Command,
     cancel: &AtomicBool,
+    activity: Option<SharedActivity>,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), CoreError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(CoreError::Cancelled);
@@ -213,7 +234,7 @@ fn run_cancellable(
         io::copy(&mut stdout, &mut io::sink())?;
         Ok::<_, io::Error>(data)
     });
-    let err_thread = thread::spawn(move || diagnostic_tail(stderr));
+    let err_thread = thread::spawn(move || diagnostic_tail(stderr, activity));
     let status = loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
@@ -259,6 +280,9 @@ impl ImageBuilder for NixBuilder {
         let nix_version = self.version(&home, cancel)?;
         let output_path = out.join("image");
         let mut command = self.command(&home);
+        if self.activity.is_some() {
+            command.args(["--log-format", "internal-json"]);
+        }
         command
             .current_dir(&source)
             .arg("--extra-experimental-features")
@@ -275,7 +299,8 @@ impl ImageBuilder for NixBuilder {
             .arg("--out-link")
             .arg(&output_path)
             .arg(format!("path:.#{}", request.profile.target_attribute));
-        let (status, stdout, stderr) = run_cancellable(&mut command, cancel)?;
+        let (status, stdout, stderr) =
+            run_cancellable(&mut command, cancel, self.activity.clone())?;
         if !status.success() {
             return Err(build_failure(status.code(), &stderr));
         }
@@ -413,11 +438,76 @@ mod tests {
     fn long_logs_are_bounded_and_only_static_diagnostics_escape() {
         let mut log = vec![b'x'; 200_000];
         log.extend_from_slice(b"token=secret No space left on device");
-        let tail = diagnostic_tail(&log[..]).unwrap();
+        let tail = diagnostic_tail(&log[..], None).unwrap();
         assert_eq!(tail.len(), 32 * 1024);
         let message = build_failure(Some(1), &tail).to_string();
         assert!(message.contains("espace disque"));
         assert!(!message.contains("secret"));
+    }
+
+    #[test]
+    fn activity_survives_diagnostic_tail_eviction() {
+        let activity = SharedActivity::default();
+        let mut log = br#"@nix {"action":"start","id":9,"type":104}
+@nix {"action":"result","id":9,"type":105,"fields":[2,7,1,0]}
+"#
+        .to_vec();
+        log.extend_from_slice(&vec![b'x'; 200_000]);
+        log.extend_from_slice(b"\ntoken=secret No space left on device");
+        let tail = diagnostic_tail(&log[..], Some(activity.clone())).unwrap();
+        assert_eq!(tail.len(), 32 * 1024);
+        let state = activity.lock().unwrap();
+        assert_eq!((state.built, state.expected), (2, Some(7)));
+        assert!(!serde_json::to_string(&*state).unwrap().contains("secret"));
+        let message = build_failure(Some(1), &tail).to_string();
+        assert!(message.contains("espace disque"));
+        assert!(!message.contains("secret"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tracked_build_requests_internal_json_only_for_build() {
+        use std::os::unix::fs::PermissionsExt;
+        let (temp, root) = fixture();
+        let snapshot = inspect_project(&root).unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let request = BuildRequest {
+            profile: snapshot.profiles[0].clone(),
+            consent: Consent {
+                source_revision: snapshot.revision.clone(),
+                lock_sha256: snapshot.lock_sha256.clone(),
+                accepted: true,
+            },
+            snapshot,
+            workspace: workspace.path().to_path_buf(),
+        };
+        let program = temp.path().join("fake-nix");
+        fs::write(
+            &program,
+            r#"#!/bin/sh
+if [ "$*" = "--version" ]; then
+    echo 'nix (Nix) 2.35.6'
+    exit 0
+fi
+[ "$1" = --log-format ] && [ "$2" = internal-json ] || exit 2
+echo '@nix {"action":"start","id":9,"type":104}' >&2
+echo '@nix {"action":"result","id":9,"type":105,"fields":[2,7,1,0]}' >&2
+echo '@nix {"action":"msg","msg":"secret No space left on device"}' >&2
+exit 1
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let activity = SharedActivity::default();
+        let message = NixBuilder::with_program(program)
+            .with_activity(activity.clone())
+            .build(&request, &AtomicBool::new(false))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("espace disque"));
+        assert!(!message.contains("secret"));
+        let state = activity.lock().unwrap();
+        assert_eq!((state.built, state.expected), (2, Some(7)));
     }
 
     #[test]

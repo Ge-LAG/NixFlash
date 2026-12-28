@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
+import type { BuildStatus, DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
 import type { CopyReport, ExportLocation, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './types';
 
 function diagnostic(value: unknown): DiagnosticReport {
@@ -41,8 +41,13 @@ export class TauriService implements NixFlashService {
     return this.call('list_profiles', { path, revision, lockSha256, accepted: consent });
   }
 
-  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string): Promise<ImageManifest> {
-    return this.call('build_and_export', { path, profileId, revision, lockSha256, accepted: consent });
+  buildAndExport(path: string, profileId: string, consent: boolean, revision: string, lockSha256: string, eco = false, notify = false): Promise<ImageManifest> {
+    return this.call('build_and_export', { path, profileId, revision, lockSha256, accepted: consent, eco, notify });
+  }
+
+  buildStatus(): Promise<BuildStatus | null> {
+    // Monitoring is optional. Its errors must never replace a build diagnostic.
+    return invoke<BuildStatus | null>('build_status');
   }
 
   cancelBuild(): Promise<void> {

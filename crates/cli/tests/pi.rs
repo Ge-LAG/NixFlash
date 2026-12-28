@@ -70,6 +70,48 @@ target_attribute = "packages.aarch64-linux.sd"
     let cancelled = run(&["--imager"]);
     assert!(!cancelled.status.success());
     assert!(String::from_utf8_lossy(&cancelled.stderr).contains("cancelled"));
+    // Export has the same monitor as pi, but can inject a test executable.
+    // No Nix daemon, desktop service, external store or card is required.
+    let program = tmp.path().join("mock-nix");
+    let image = tmp.path().join("example.img.zst");
+    let raw = b"synthetic monitor fixture";
+    fs::write(&image, zstd::stream::encode_all(&raw[..], 1).unwrap()).unwrap();
+    fs::write(
+        &program,
+        format!(
+            r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "nix test"; exit 0; fi
+[ "$1" = "--log-format" ] && [ "$2" = "internal-json" ] || exit 4
+echo '@nix {{"action":"msg","msg":"secret-not-for-export"}}' >&2
+echo '[{{"outputs":{{"out":"{}"}}}}]'
+"#,
+            image.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_nixflash"))
+        .arg("export")
+        .arg(&root)
+        .arg("pi5")
+        .arg(status["revision"].as_str().unwrap())
+        .arg(status["lock_sha256"].as_str().unwrap())
+        .arg(tmp.path())
+        .args(["--accept", "--progress", "--nix-program"])
+        .arg(&program)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let exported: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(
+        fs::read(exported["image_path"].as_str().unwrap()).unwrap(),
+        raw
+    );
+    let logs = String::from_utf8_lossy(&result.stderr);
+    assert!(logs.contains("Image relue et vérifiée"));
+    assert!(!logs.contains("secret-not-for-export"));
+    assert!(!exported.to_string().contains("temperature_c"));
     fs::write(root.join("modules/display.nix"), "{ changed = true; }").unwrap();
     assert!(!run(&["--inspect"]).status.success());
     assert_eq!(fs::read_dir(out).unwrap().count(), 0);

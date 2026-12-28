@@ -8,7 +8,7 @@ if [[ $EUID == 0 || $(uname -s) != Linux ]]; then
 fi
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 if [[ $# -lt 1 ]]; then
-    echo "Usage: bash scripts/pi.sh PROJET [--profile pi5] [--inspect | --imager] [--output DOSSIER]" >&2
+    echo "Usage: bash scripts/pi.sh PROJET [--profile pi5] [--inspect | --imager] [--output DOSSIER] [--eco] [--notify] [--progress | --no-progress]" >&2
     exit 2
 fi
 project=$(realpath -e -- "$1")
@@ -21,6 +21,9 @@ pkgs=(nixpkgs#cargo nixpkgs#rustc nixpkgs#gcc nixpkgs#pkg-config)
 for arg in "$@"; do
     if [[ $arg == --imager ]]; then
         pkgs+=(nixpkgs#rpi-imager)
+    fi
+    if [[ $arg == --notify ]]; then
+        pkgs+=(nixpkgs#libnotify)
     fi
 done
 # Charger la configuration Cargo du lanceur de confiance, jamais celle du projet lu.

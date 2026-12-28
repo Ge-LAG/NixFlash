@@ -1,3 +1,4 @@
+use nixflash_core::monitor::{BuildMonitor, BuildStatus, Outcome};
 use nixflash_core::{
     export_image, inspect_project, list_profiles, report_for_error, shareable_report,
     verify_export, Architecture, BuildRequest, BuilderKind, Consent, CoreError, DiagnosticReport,
@@ -17,7 +18,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -157,8 +158,37 @@ pub struct InstallCommand<'a> {
 pub struct Engine {
     root: PathBuf,
     state: Mutex<State>,
-    build_job: Mutex<()>,
-    cancelled: AtomicBool,
+    build_job: JobSlot,
+    monitor: Mutex<Option<Arc<BuildMonitor>>>,
+}
+
+type JobSlot = Arc<Mutex<Option<Arc<AtomicBool>>>>;
+
+// Reserve before enqueueing blocking work. A cancellation sent while the
+// worker is waiting must reach this job only, never the next one.
+pub(crate) struct BuildLease {
+    slot: JobSlot,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for BuildLease {
+    fn drop(&mut self) {
+        self.slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BuildOptions {
+    pub eco: bool,
+    pub notify: bool,
+}
+
+struct ActiveMonitor<'a>(&'a Mutex<Option<Arc<BuildMonitor>>>);
+
+impl Drop for ActiveMonitor<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
 }
 
 impl Engine {
@@ -171,8 +201,8 @@ impl Engine {
         Ok(Self {
             root: root.canonicalize()?,
             state: Mutex::new(State::default()),
-            build_job: Mutex::new(()),
-            cancelled: AtomicBool::new(false),
+            build_job: JobSlot::default(),
+            monitor: Mutex::new(None),
         })
     }
 
@@ -195,8 +225,34 @@ impl Engine {
         Ok(list_profiles(path, &consent)?)
     }
 
-    pub fn cancel_build(&self) {
-        self.cancelled.store(true, Ordering::Release);
+    pub(crate) fn reserve_build(&self) -> EngineResult<BuildLease> {
+        let mut slot = self.build_job.lock().map_err(|_| EngineError::Input)?;
+        if slot.is_some() {
+            return Err(EngineError::Input);
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        *slot = Some(Arc::clone(&cancel));
+        Ok(BuildLease {
+            slot: Arc::clone(&self.build_job),
+            cancel,
+        })
+    }
+
+    pub fn cancel_build(&self) -> bool {
+        let active = self.build_job.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cancel) = active.as_ref() {
+            cancel.store(true, Ordering::Release);
+            return true;
+        }
+        false
+    }
+
+    pub fn build_status(&self) -> Option<BuildStatus> {
+        let current = self.monitor.lock().ok()?.clone()?;
+        let snapshot = current.snapshot();
+        // A slow sensor read must never surface a previous task's result.
+        let active = self.monitor.lock().ok()?;
+        Arc::ptr_eq(active.as_ref()?, &current).then_some(snapshot)
     }
 
     pub fn build_export(
@@ -208,12 +264,37 @@ impl Engine {
         accepted: bool,
         synthetic: bool,
     ) -> EngineResult<ImageManifest> {
+        self.build_reserved(
+            self.reserve_build()?,
+            project,
+            profile_id,
+            Consent {
+                source_revision: revision.into(),
+                lock_sha256: lock_sha256.into(),
+                accepted,
+            },
+            synthetic,
+            BuildOptions::default(),
+        )
+    }
+
+    pub(crate) fn build_reserved(
+        &self,
+        job: BuildLease,
+        project: &Path,
+        profile_id: &str,
+        consent: Consent,
+        synthetic: bool,
+        options: BuildOptions,
+    ) -> EngineResult<ImageManifest> {
         // One cancellable job per window. Do not hold the image registry lock
         // while Nix runs, decompresses or hashes a multi-gigabyte image.
-        let _job = self.build_job.try_lock().map_err(|_| EngineError::Input)?;
-        let cancel = &self.cancelled;
-        cancel.store(false, Ordering::Release);
+        let cancel = job.cancel.as_ref();
+        if cancel.load(Ordering::Acquire) {
+            return Err(CoreError::Cancelled.into());
+        }
         let snapshot = inspect_project(project)?;
+        nixflash_core::validate_consent(&snapshot, &consent)?;
         let profile = snapshot
             .profiles
             .iter()
@@ -231,26 +312,41 @@ impl Engine {
         let request = BuildRequest {
             snapshot,
             profile,
-            consent: Consent {
-                source_revision: revision.into(),
-                lock_sha256: lock_sha256.into(),
-                accepted,
-            },
+            consent,
             workspace: workspace.path().to_path_buf(),
         };
-        let built = if synthetic {
-            SyntheticBuilder::default().build(&request, cancel)?
+        let exported = if synthetic {
+            let built = SyntheticBuilder::default().build(&request, cancel)?;
+            let exported = export_image(&built, output.path(), cancel)?;
+            if verify_export(&exported.image_path, &exported.manifest_path)? != exported.manifest {
+                return Err(CoreError::InvalidManifest.into());
+            }
+            exported
         } else {
-            NixBuilder::default().build(&request, cancel)?
+            let monitor = Arc::new(BuildMonitor::new(options.eco));
+            *self.monitor.lock().map_err(|_| EngineError::Input)? = Some(Arc::clone(&monitor));
+            let _active = ActiveMonitor(&self.monitor);
+            let result = monitor.run(NixBuilder::default(), &request, output.path(), cancel);
+            if options.notify {
+                match &result {
+                    Err(CoreError::Cancelled) => {
+                        Outcome::Cancelled.notify();
+                    }
+                    Err(_) => {
+                        Outcome::Failed.notify();
+                    }
+                    Ok(_) => {}
+                }
+            }
+            result?
         };
-        let exported = export_image(&built, output.path(), cancel)?;
-        let manifest = verify_export(&exported.image_path, &exported.manifest_path)?;
-        if manifest != exported.manifest {
-            return Err(CoreError::InvalidManifest.into());
-        }
         if cancel.load(Ordering::Acquire) {
+            if !synthetic && options.notify {
+                Outcome::Cancelled.notify();
+            }
             return Err(CoreError::Cancelled.into());
         }
+        let manifest = exported.manifest;
         let _ = output.keep();
         let stored = StoredImage {
             manifest: manifest.clone(),
@@ -262,6 +358,9 @@ impl Engine {
             .expect("engine mutex")
             .images
             .insert(manifest.sha256.clone(), stored);
+        if !synthetic && options.notify {
+            Outcome::Verified.notify();
+        }
         Ok(manifest)
     }
 
@@ -523,5 +622,39 @@ impl Engine {
             &image.manifest_path,
             &image.manifest,
         )?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_survives_queueing_but_not_the_end_of_a_job() {
+        let tmp = tempfile::tempdir().unwrap();
+        let engine = Engine::new(tmp.path().to_owned()).unwrap();
+        assert!(!engine.cancel_build());
+        let reserved = engine.reserve_build().unwrap();
+        assert!(engine.reserve_build().is_err());
+        assert!(engine.cancel_build());
+        let result = engine.build_reserved(
+            reserved,
+            tmp.path(),
+            "sample",
+            Consent {
+                source_revision: String::new(),
+                lock_sha256: String::new(),
+                accepted: false,
+            },
+            false,
+            BuildOptions::default(),
+        );
+        assert!(matches!(
+            result,
+            Err(EngineError::Core(CoreError::Cancelled))
+        ));
+        let next = engine.reserve_build().unwrap();
+        assert!(!next.cancel.load(Ordering::Acquire));
+        assert!(engine.build_status().is_none());
     }
 }

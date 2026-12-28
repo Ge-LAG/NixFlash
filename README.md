@@ -20,6 +20,8 @@ bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --inspect
 
 Le [guide Raspberry Pi](docs/PI.md) décrit le contrat du flake, le lancement de l’interface native, la construction et le passage à Imager avec `--imager`. Le [bilan technique](docs/AUDIT.md) distingue les contrôles automatiques des essais restant à faire.
 
+Le [tableau de bord](docs/SUIVI.md) indique l’étape, la durée, le travail annoncé par Nix et les mesures de l’ordinateur qui construit l’image. Il apparaît dans la fenêtre native et dans le terminal. Le mode Éco temporaire et la notification de fin sont facultatifs. Aucune mesure n’est jointe à l’image.
+
 ## Essayer le MVP sans Nix et sans périphérique
 
 Prérequis : Rust, Node.js 22, Git et Python 3.10+. La démonstration ne demande ni Nix, ni QEMU, ni droits administrateur.

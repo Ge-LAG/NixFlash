@@ -49,6 +49,7 @@ pub async fn list_profiles(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn build_and_export(
     engine: State<'_, Arc<Engine>>,
     path: String,
@@ -56,24 +57,44 @@ pub async fn build_and_export(
     revision: String,
     lock_sha256: String,
     accepted: bool,
+    eco: Option<bool>,
+    notify: Option<bool>,
 ) -> Result<ImageManifest, DiagnosticReport> {
     // The local project flow never falls back to a synthetic image.
+    let job = convert(engine.reserve_build())?;
     background(engine, move |engine| {
-        engine.build_export(
+        engine.build_reserved(
+            job,
             &PathBuf::from(path),
             &profile_id,
-            &revision,
-            &lock_sha256,
-            accepted,
+            nixflash_core::Consent {
+                source_revision: revision,
+                lock_sha256,
+                accepted,
+            },
             false,
+            crate::BuildOptions {
+                eco: eco.unwrap_or(false),
+                notify: notify.unwrap_or(false),
+            },
         )
     })
     .await
 }
 
 #[tauri::command]
-pub fn cancel_build(engine: State<'_, Arc<Engine>>) {
-    engine.cancel_build();
+pub async fn build_status(
+    engine: State<'_, Arc<Engine>>,
+) -> Result<Option<nixflash_core::monitor::BuildStatus>, DiagnosticReport> {
+    background(engine, |engine| Ok(engine.build_status())).await
+}
+
+#[tauri::command]
+pub fn cancel_build(engine: State<'_, Arc<Engine>>) -> Result<(), DiagnosticReport> {
+    engine
+        .cancel_build()
+        .then_some(())
+        .ok_or_else(|| EngineError::Input.diagnostic())
 }
 
 #[tauri::command]
