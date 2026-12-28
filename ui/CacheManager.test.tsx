@@ -91,6 +91,7 @@ describe('Local cache manager', () => {
     reply({ entries: [{ ...entry, protected: false }] });
     click('Confirmer');
     await wait('Réactiver la protection');
+    expect(screen.queryByText('Créer une archive')).toBeNull();
     expect(ipc).toHaveBeenLastCalledWith('cache_action', {
       request: { ...request, action: 'release', id: entry.id, confirm: '10acbe82' },
     });

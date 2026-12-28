@@ -14,6 +14,7 @@ interface Catalog {
   entries: Entry[];
   archives: (Version & { file: string })[];
   key_path: string;
+  created?: string;
   archive_dir: string;
   total_bytes: number;
   free_bytes: number;
@@ -32,11 +33,12 @@ interface Props {
 }
 
 const quantity = (n: unknown) => Number.isSafeInteger(n) && Number(n) >= 0;
-const simple = (id: string) => /^[a-zA-Z0-9_-]+$/.test(id);
+const simple = (id: string) => /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(id);
 const validProbe = (p: Probe) => p && typeof p.path === 'string' && typeof p.present === 'boolean'
   && quantity(p.bytes) && quantity(p.paths);
 const validVersion = (v: Version) => v && typeof v.profile === 'string' && simple(v.profile)
-  && typeof v.id === 'string' && v.id.length >= 8 && typeof v.revision === 'string' && quantity(v.bytes);
+  && typeof v.id === 'string' && /^[a-f0-9]{64}$/.test(v.id)
+  && typeof v.revision === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(v.revision) && quantity(v.bytes);
 const validArchive = (path: string) => path.startsWith('/') && path.endsWith('.nfc') && !/[\x00-\x1f]/.test(path);
 
 function decode(raw: string, action: Action): Catalog | string {
@@ -85,6 +87,7 @@ export default function CacheManager({ project, language, path, accepted, servic
 
   const run = async (action: Action, item?: Entry) => {
     if (running.current || service.mode !== 'tauri' || !service.cacheAction || !accepted) return;
+    if (action === 'archive' && (!item?.present || !item.protected)) return;
     if (action === 'restore' && (!verified || !catalog?.fingerprint)) return;
     if (action === 'protect' && !probe?.present) return;
     if (action === 'release' && (!item || confirm !== item.id.slice(0, 8))) return;
@@ -111,7 +114,7 @@ export default function CacheManager({ project, language, path, accepted, servic
       setDone(action);
       if (action === 'archive') {
         setArchives(true);
-        setFile(result.archives.find(a => a.id === item?.id)?.file ?? '');
+        setFile(result.archives.find(a => a.id === item?.id && (!result.created || a.file === result.created))?.file ?? '');
       }
       if (action === 'restore') setArchives(false);
     } catch {
@@ -231,7 +234,7 @@ export default function CacheManager({ project, language, path, accepted, servic
           <details><summary>{t.details}</summary><code className="path">{entry.path}</code>
             <code className="path">Git · {entry.revision}</code>
             <code className="path">flake.lock · {entry.lock_sha256}</code></details>
-          {entry.present && <button className="secondary" onClick={() => change('archive', entry)}>{t.actions.archive}</button>}
+          {entry.present && entry.protected && <button className="secondary" onClick={() => change('archive', entry)}>{t.actions.archive}</button>}
           {entry.protected ? <button className="text-button" onClick={() => change('release', entry)}>{t.actions.release}</button>
             : entry.present && <button className="secondary" onClick={() => change('pin', entry)}>{t.actions.pin}</button>}
         </article>)}

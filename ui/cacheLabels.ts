@@ -10,9 +10,9 @@ const fr = {
   found: 'Système disponible', paths: 'chemins Nix', known: 'Systèmes enregistrés',
   empty: 'Aucun système enregistré. Pour commencer, vérifiez un profil déjà construit.',
   held: 'Protégé', missing: 'Absent', available: 'Présent sans protection du gestionnaire',
-  holds: 'Les protections du gestionnaire et les liens créés pendant les exports sont indépendants. Gardez les liens des exports à leur emplacement initial.',
+  holds: 'Les protections du gestionnaire et les liens créés pendant les exports sont indépendants. Gardez les liens des exports à leur emplacement initial. Protégez une version avant de l’archiver.',
   shared: 'en commun avec d’autres entrées', details: 'Chemin et révision', key: 'Clé privée locale',
-  keyHelp: 'La première archive crée une clé privée age. Sauvegardez-la séparément et gardez-la secrète. Sans elle, les archives sont illisibles.',
+  keyHelp: 'La première archive crée une clé privée age. Conservez le fichier complet, commentaires inclus. Sauvegardez-la séparément et gardez-la secrète. Sans elle, les archives sont illisibles.',
   archiveDir: 'Dossier des archives chiffrées', archiveList: 'Archives de ce projet',
   emptyArchives: 'Aucune archive locale. Vous pouvez vérifier une copie externe.',
   external: 'Chemin absolu du fichier .nfc', pick: 'Choisir', verify: 'Vérifier l’archive',
@@ -35,7 +35,7 @@ const fr = {
   done: {
     list: '', probe: '', protect: 'Système protégé.', pin: 'Protection réactivée.',
     release: 'Protection retirée. Aucun nettoyage lancé.', archive: 'Archive chiffrée créée.',
-    verify: 'Vérification terminée.', restore: 'Restauration terminée.',
+    verify: 'Vérification terminée.', restore: 'Système restauré et protégé.',
   },
 };
 
@@ -51,9 +51,9 @@ const en: typeof fr = {
   found: 'System available', paths: 'Nix paths', known: 'Registered systems',
   empty: 'No registered systems yet. Check a previously built profile to get started.',
   held: 'Protected', missing: 'Missing', available: 'Available without manager protection',
-  holds: 'Manager protections and links created during export are independent. Keep export links in their original location.',
+  holds: 'Manager protections and links created during export are independent. Keep export links in their original location. Protect a version before archiving it.',
   shared: 'shared with other entries', details: 'Path and revision', key: 'Local private key',
-  keyHelp: 'Your first archive creates a private age key. Back it up separately and keep it secret. You need it to read your archives.',
+  keyHelp: 'Your first archive creates a private age key. Keep the whole file, including comments. Back it up separately and keep it secret. You need it to read your archives.',
   archiveDir: 'Encrypted archive directory', archiveList: 'Archives for this project',
   emptyArchives: 'No local archives yet. You can verify an external copy.',
   external: 'Absolute path to the .nfc file', pick: 'Choose', verify: 'Verify archive',
@@ -76,7 +76,7 @@ const en: typeof fr = {
   done: {
     list: '', probe: '', protect: 'System protected.', pin: 'Protection reapplied.',
     release: 'Protection removed. No cleanup was run.', archive: 'Encrypted archive created.',
-    verify: 'Verification complete.', restore: 'Restore complete.',
+    verify: 'Verification complete.', restore: 'System restored and protected.',
   },
 };
 
