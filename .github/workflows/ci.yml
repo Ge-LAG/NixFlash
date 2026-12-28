@@ -75,3 +75,23 @@ jobs:
           sudo install -d -o "$USER" -g "$(id -gn)" /nix /nix/store /nix/var /nix/var/nix
           nix-store --init
           cargo test --locked -p nixflash-core --test real_nix -- --ignored
+
+  cache-roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare disposable store for offline cache tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age nix-bin
+          sudo mkdir -p /etc/nix
+          printf '%s\n' 'sandbox = false' 'substituters =' 'build-users-group =' | sudo tee /etc/nix/nix.conf
+          sudo install -d -o "$USER" -g "$(id -gn)" /nix /nix/store /nix/var /nix/var/nix
+          nix-store --init
+      - name: Probe, pin, encrypt, check, release and restore a disposable fixture
+        run: NIXFLASH_DISPOSABLE_STORE=yes python3 -B tests/cache_roundtrip.py

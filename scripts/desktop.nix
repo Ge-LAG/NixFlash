@@ -2,7 +2,7 @@
 { pkgs ? import <nixpkgs> {} }:
 pkgs.mkShell {
   nativeBuildInputs = with pkgs; [
-    cargo rustc pkg-config nodejs git libnotify
+    cargo rustc pkg-config nodejs git libnotify python3 age
   ];
   buildInputs = with pkgs; [
     openssl glib gtk3 webkitgtk_4_1 libsoup_3 librsvg rpi-imager
