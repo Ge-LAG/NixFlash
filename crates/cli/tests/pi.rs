@@ -67,6 +67,20 @@ target_attribute = "packages.aarch64-linux.sd"
     assert_eq!(status["profiles"][0]["id"], "pi5");
     assert!(!run(&["--inspect", "--profile", "missing"]).status.success());
     assert!(!run(&["--inspect", "--imager"]).status.success());
+    for args in [
+        vec!["--inspect", "--incremental"],
+        vec!["--inspect", "--plan"],
+        vec!["--plan", "--incremental"],
+        vec!["--plan", "--imager"],
+        vec!["--plan", "--notify"],
+        vec!["--plan", "--eco"],
+    ] {
+        assert_eq!(run(&args).status.code(), Some(2));
+    }
+    for args in [vec!["--plan"], vec!["--incremental", "--notify"]] {
+        let abort = run(&args);
+        assert!(String::from_utf8_lossy(&abort.stderr).contains("cancelled"));
+    }
     let cancelled = run(&["--imager"]);
     assert!(!cancelled.status.success());
     assert!(String::from_utf8_lossy(&cancelled.stderr).contains("cancelled"));

@@ -50,6 +50,8 @@ enum Commands {
         #[arg(long, conflicts_with_all = ["imager", "eco", "notify", "progress", "no_progress"])]
         inspect: bool,
         #[command(flatten)]
+        reuse: pi::Reuse,
+        #[command(flatten)]
         dashboard: dashboard::Options,
     },
     Inspect {
@@ -490,11 +492,14 @@ fn run(cli: Cli) -> Result<()> {
             output,
             imager,
             inspect,
+            reuse,
             dashboard,
-        } => pi::run(&project, &profile, output, imager, inspect, dashboard).map_err(|error| {
-            eprintln!("Préparation Pi interrompue • {error}");
-            error
-        }),
+        } => pi::run(&project, &profile, output, imager, inspect, reuse, dashboard).map_err(
+            |error| {
+                eprintln!("Préparation Pi interrompue • {error}");
+                error
+            },
+        ),
         Commands::Inspect { project } => print_json(&inspect_project(&project)?),
         Commands::Profiles {
             project,

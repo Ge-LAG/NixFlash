@@ -67,6 +67,30 @@ Saisir les douze caractères demandés de la révision pour autoriser la constru
 
 Pour une longue construction, le [suivi en direct](SUIVI.md) apparaît automatiquement en terminal interactif. Les cases « Mode éco temporaire » et « Me prévenir à la fin » correspondent aux options `--eco` et `--notify`. Elles concernent uniquement cette opération sur l’ordinateur hôte. En cas de refus du mode Éco, consulter le profil actif avant de relancer.
 
+<a id="reconstruction"></a>
+
+### Refaire une image en conservant les paquets déjà construits
+
+Sur la même machine, conserver le magasin Nix et, sauf mise à jour voulue des dépendances, le même `flake.lock`. Nix réutilise automatiquement les sorties compatibles du magasin, y compris celles d’une construction antérieure classique. La CLI ajoute deux options pour les profils dont le nom correspond à une entrée `nixosConfigurations` du flake. Ainsi, `pi5` doit exposer `nixosConfigurations.pi5.config.system.build.toplevel`. L’identifiant doit être sans point. La configuration doit être celle qu’utilise réellement l’image. Pour un projet sans cette convention, utiliser la construction ordinaire.
+
+Lancer séparément les deux commandes depuis le clone de NixFlash, avec un dossier de destination existant, local et hors du clone cible.
+
+```bash
+projet="$HOME/DEV/mon-pi"
+sortie="$HOME/Images"
+bash scripts/pi.sh "$projet" --profile pi5 --output "$sortie" --plan
+bash scripts/pi.sh "$projet" --profile pi5 --output "$sortie" --incremental --notify
+```
+
+1. **Prévision.** Après confirmation de la révision, `--plan` demande à `nix build --dry-run --no-link` les deux cibles, système et image. Nix peut récupérer les entrées du flake et consulter les caches. Les imports qui exigeraient de construire une dérivation pendant l’évaluation sont désactivés. Le plan ne lance ni export, ni Imager, ni création de lien permanent. Les compteurs de constructions et de téléchargements dépendent du format de Nix et de la partie du journal disponible. Une valeur inconnue apparaît comme `?` ou `null`. La présence locale des deux chemins attendus ne mesure ni les paquets réutilisés, ni le temps gagné, ni l’intégrité du contenu. Même avec 0/2, la plupart des dépendances peuvent être présentes.
+2. **Construction.** Après une nouvelle confirmation, `--incremental` demande d’abord le système du profil, puis son image depuis la même copie Git. Le suivi recommence pour chaque commande Nix. Le mode Éco facultatif couvre les deux phases. Les dépendances absentes peuvent être téléchargées ou reconstruites. L’assemblage, la compression, l’export et la relecture d’une nouvelle image peuvent encore prendre du temps. Le fichier `.img` et le manifeste précédents restent intacts dans leur propre dossier.
+3. **Conservation.** Le nouvel export privé contient aussi `gc-pi5/system`, un lien de résultat créé par Nix vers le système et ses dépendances. Conserver ce lien à son emplacement initial permet de les protéger du nettoyage automatique. L’image compressée, les outils de compilation et les autres intermédiaires ne sont pas tous protégés. Le lien vise le magasin de cette machine et ne doit pas accompagner l’image partagée.
+4. **Espace.** Chaque export incrémental conservé protège sa version. Les paquets communs sont partagés dans le magasin. Après validation du nouvel export, on peut retirer uniquement le lien `gc-pi5/system` d’un ancien export identifié pour lever cette protection. Les fichiers `.img` et `.json` restent utilisables. Ne jamais effacer manuellement des fichiers du magasin. Prévoir la place pour la nouvelle image brute en plus de l’ancienne.
+
+Une ancienne image brute isolée ne reconstitue pas le cache du constructeur. Aucune image existante n’est montée ou modifiée. Si le nettoyage a déjà eu lieu, le plan aide à estimer ce qui manque. Éviter un nettoyage entre les deux commandes. Un projet ou un verrou modifié exige une nouvelle inspection.
+
+Références Nix pour [la construction et les liens de résultat](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-build.html) et [les racines du ramasse-miettes](https://nix.dev/manual/nix/stable/package-management/garbage-collector-roots.html).
+
 ## 4. Écrire et vérifier la carte
 
 Confirmer d’abord qu’une sauvegarde indépendante est lisible. Débrancher les supports de sauvegarde. Identifier la microSD en comparant l’inventaire avant et après connexion. En cas d’ambiguïté, interrompre l’opération.

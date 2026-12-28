@@ -349,3 +349,86 @@ fn missing_nix_is_an_explicit_blocker() {
         Err(CoreError::BuilderUnavailable(_))
     ));
 }
+
+#[test]
+fn incremental_plan_and_build_use_the_same_two_locked_targets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("project");
+    project(&root);
+    let export = tmp.path().join("private export");
+    fs::create_dir(&export).unwrap();
+    let system = tmp.path().join("system");
+    fs::create_dir(&system).unwrap();
+    let image = tmp.path().join("sample.img");
+    fs::write(&image, b"example").unwrap();
+    let old = export.join("previous.img");
+    fs::write(&old, b"keep").unwrap();
+    let program = tmp.path().join("fake-nix");
+    fake_nix(
+        &program,
+        &format!(
+            r#"set -eu
+if [ "$1" = "--version" ]; then echo "nix test"; exit 0; fi
+test -f flake.lock
+test ! -d .git
+case " $* " in
+  *" --no-update-lock-file --no-write-lock-file "*) ;;
+  *) exit 1 ;;
+esac
+system='path:.#nixosConfigurations.pi5-hdmi.config.system.build.toplevel'
+image='path:.#packages.aarch64-linux.sd-hdmi'
+case " $* " in
+  *" --dry-run --no-link "*" $system $image ")
+    echo 'these 19 derivations will be built:' >&2
+    echo 'this path will be fetched (secret):' >&2
+    echo '[]'
+    exit 0 ;;
+esac
+while [ "$1" != "--out-link" ]; do shift; done
+case "$3" in
+  "$system")
+    ln -s '{}' "$2"
+    echo '[{{"outputs":{{"out":"{}"}}}}]' ;;
+  "$image")
+    test -L '{}'
+    echo '[{{"outputs":{{"out":"{}"}}}}]' ;;
+  *) exit 1 ;;
+esac
+"#,
+            system.display(),
+            system.display(),
+            export.join("gc-pi5-hdmi/system").display(),
+            image.display()
+        ),
+    );
+    let builder = NixBuilder::with_program(program);
+    let cancel = AtomicBool::new(false);
+    let scratch = tempfile::tempdir().unwrap();
+    let mut req = request(&root, scratch.path());
+    req.consent.accepted = false;
+    assert!(matches!(
+        builder.plan(&req, &cancel),
+        Err(CoreError::ConsentRequired)
+    ));
+    req.consent.accepted = true;
+    let plan = builder.plan(&req, &cancel).unwrap();
+    assert_eq!(plan.derivations_to_build, Some(19));
+    assert_eq!(plan.paths_to_fetch, Some(1));
+    assert_eq!(plan.local_outputs_of_two, None);
+    assert!(!serde_json::to_string(&plan).unwrap().contains("secret"));
+    assert_eq!(fs::read_dir(&export).unwrap().count(), 1);
+    let scratch = tempfile::tempdir().unwrap();
+    let builder = builder.with_system_root(export.clone());
+    let built = builder
+        .build(&request(&root, scratch.path()), &cancel)
+        .unwrap();
+    assert_eq!(built.path, image);
+    let link = export.join("gc-pi5-hdmi/system");
+    assert_eq!(fs::read_link(&link).unwrap(), system);
+    let scratch = tempfile::tempdir().unwrap();
+    assert!(builder
+        .build(&request(&root, scratch.path()), &cancel)
+        .is_err());
+    assert_eq!(fs::read_link(&link).unwrap(), system);
+    assert_eq!(fs::read(old).unwrap(), b"keep");
+}

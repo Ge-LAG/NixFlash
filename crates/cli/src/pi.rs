@@ -7,6 +7,16 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[derive(Debug, clap::Args)]
+pub(super) struct Reuse {
+    /// Prévoir le travail Nix du mode incrémental sans exporter ni épingler.
+    #[arg(long, conflicts_with_all = ["inspect", "incremental", "imager", "eco", "notify", "progress", "no_progress"])]
+    plan: bool,
+    /// Conserver le système du profil contre le nettoyage du store Nix.
+    #[arg(long, conflicts_with = "inspect")]
+    incremental: bool,
+}
+
 fn confirm(prompt: &str, phrase: &str) -> Result<()> {
     eprint!("{prompt} • saisir {phrase} pour continuer, Entrée pour annuler > ");
     io::stderr().flush()?;
@@ -23,6 +33,7 @@ pub(super) fn run(
     output: Option<PathBuf>,
     imager: bool,
     inspect: bool,
+    reuse: Reuse,
     dashboard: super::dashboard::Options,
 ) -> Result<()> {
     #[cfg(target_os = "linux")]
@@ -62,10 +73,17 @@ pub(super) fn run(
         return Err(CoreError::InvalidProject("export requis hors du clone source".into()).into());
     }
     eprintln!("Dossier parent de l’export {destination:?}");
-    confirm(
-        "Autoriser l’évaluation et la construction Nix de cette révision de confiance",
-        &snapshot.revision[..12],
-    )?;
+    if reuse.plan || reuse.incremental {
+        eprintln!("Système associé • nixosConfigurations.{id}.config.system.build.toplevel");
+    }
+    let prompt = if reuse.plan {
+        "Autoriser l’évaluation Nix et la consultation des caches pour cette révision de confiance"
+    } else if reuse.incremental {
+        "Autoriser la construction et conserver le système dans le store tant que le lien existe"
+    } else {
+        "Autoriser l’évaluation et la construction Nix de cette révision de confiance"
+    };
+    confirm(prompt, &snapshot.revision[..12])?;
     let workspace = tempfile::tempdir()?;
     let request = BuildRequest {
         consent: consent(&snapshot.revision, &snapshot.lock_sha256, true),
@@ -73,6 +91,19 @@ pub(super) fn run(
         profile,
         workspace: workspace.path().to_path_buf(),
     };
+    if reuse.plan {
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let plan = NixBuilder::default().plan(&request, &cancel)?;
+        let count = |n: Option<u64>| n.map_or_else(|| "?".to_owned(), |v| v.to_string());
+        eprintln!(
+            "Prévision • constructions {} • téléchargements {} • sorties présentes {}/2",
+            count(plan.derivations_to_build),
+            count(plan.paths_to_fetch),
+            count(plan.local_outputs_of_two.map(|v| v as u64))
+        );
+        eprintln!("? signifie inconnu. Aucun export ni lien permanent créé.");
+        return print_json(&plan);
+    }
     eprintln!(
         "Construction Nix en cours. Les téléchargements et compilations ARM64 peuvent être longs."
     );
@@ -84,8 +115,17 @@ pub(super) fn run(
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
     }
-    let exported = dashboard.run(NixBuilder::default(), &request, dir.path())?;
-    let _saved = dir.keep();
+    let mut builder = NixBuilder::default();
+    if reuse.incremental {
+        eprintln!("Réutilisation du store • système puis image, compteurs distincts.");
+        builder = builder.with_system_root(dir.path().to_owned());
+    }
+    let exported = dashboard.run(builder, &request, dir.path())?;
+    let saved = dir.keep();
+    if reuse.incremental {
+        let root = saved.join(format!("gc-{id}/system"));
+        eprintln!("Système conservé • garder ce lien à sa place pour protéger le cache {root:?}");
+    }
     eprintln!(
         "Image {:?}\nManifeste {:?}\nSHA-256 {}",
         exported.image_path, exported.manifest_path, exported.manifest.sha256

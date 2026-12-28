@@ -8,7 +8,7 @@ if [[ $EUID == 0 || $(uname -s) != Linux ]]; then
 fi
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 if [[ $# -lt 1 ]]; then
-    echo "Usage: bash scripts/pi.sh PROJET [--profile pi5] [--inspect | --imager] [--output DOSSIER] [--eco] [--notify] [--progress | --no-progress]" >&2
+    echo "Usage: bash scripts/pi.sh PROJET [--profile pi5] [--inspect | --plan | --incremental] [--imager] [--output DOSSIER] [--eco] [--notify] [--progress | --no-progress]" >&2
     exit 2
 fi
 project=$(realpath -e -- "$1")

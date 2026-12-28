@@ -10,7 +10,7 @@ mod power;
 mod project;
 mod types;
 
-pub use builder::{BuildRequest, ImageBuilder, NixBuilder, SyntheticBuilder};
+pub use builder::{BuildPlan, BuildRequest, ImageBuilder, NixBuilder, SyntheticBuilder};
 pub use diagnostic::{
     report_for_error, shareable_report, DIAGNOSTIC_ACTIONS, DIAGNOSTIC_CODES, DIAGNOSTIC_PHASES,
 };

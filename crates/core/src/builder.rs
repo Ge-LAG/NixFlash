@@ -23,6 +23,21 @@ pub struct BuildRequest {
 }
 
 impl BuildRequest {
+    /// Explicit convention for Pi profiles. A dotted name would select
+    /// nested attributes instead of the agreed configuration.
+    pub fn system_attribute(&self) -> Result<String, CoreError> {
+        self.validate()?;
+        let id = &self.profile.id;
+        if id.contains('.') {
+            return Err(CoreError::InvalidProject(
+                "profil sans point requis pour le mode incrémental".into(),
+            ));
+        }
+        Ok(format!(
+            "nixosConfigurations.{id}.config.system.build.toplevel"
+        ))
+    }
+
     fn validate(&self) -> Result<(), CoreError> {
         validate_consent(&self.snapshot, &self.consent)?;
         if !self.snapshot.profiles.contains(&self.profile) {
@@ -40,6 +55,7 @@ pub trait ImageBuilder: Send + Sync {
 pub struct NixBuilder {
     program: PathBuf,
     activity: Option<SharedActivity>,
+    system_root: Option<PathBuf>,
 }
 
 impl Default for NixBuilder {
@@ -47,6 +63,7 @@ impl Default for NixBuilder {
         Self {
             program: PathBuf::from("nix"),
             activity: None,
+            system_root: None,
         }
     }
 }
@@ -56,6 +73,7 @@ impl NixBuilder {
         Self {
             program,
             activity: None,
+            system_root: None,
         }
     }
 
@@ -102,7 +120,7 @@ struct NixResult {
     outputs: BTreeMap<String, serde_json::Value>,
 }
 
-fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreError> {
+fn single_output(json: &[u8]) -> Result<PathBuf, CoreError> {
     let results: Vec<NixResult> =
         serde_json::from_slice(json).map_err(|_| CoreError::Nix("réponse JSON invalide".into()))?;
     let [result] = results.as_slice() else {
@@ -121,9 +139,14 @@ fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreEr
     if !output.is_absolute() || output.canonicalize()? != output {
         return Err(CoreError::AmbiguousOutput);
     }
-    let metadata = fs::symlink_metadata(output)?;
+    Ok(output.to_owned())
+}
+
+fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreError> {
+    let output = single_output(json)?;
+    let metadata = fs::symlink_metadata(&output)?;
     let image = if metadata.is_file() {
-        output.to_path_buf()
+        output
     } else if metadata.is_dir() {
         // NixOS sdImage returns a derivation directory with nix-support/ and
         // sd-image/. Never walk recursively or follow links to other outputs.
@@ -258,8 +281,70 @@ fn run_cancellable(
     Ok((status, stdout, stderr))
 }
 
-impl ImageBuilder for NixBuilder {
-    fn build(&self, request: &BuildRequest, cancel: &AtomicBool) -> Result<BuiltImage, CoreError> {
+/// Advisory counters only. A missing or truncated header is never a zero.
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct BuildPlan {
+    pub derivations_to_build: Option<u64>,
+    pub paths_to_fetch: Option<u64>,
+    pub local_outputs_of_two: Option<usize>,
+}
+
+impl BuildPlan {
+    fn parse(stdout: &[u8], stderr: &[u8]) -> Result<Self, CoreError> {
+        let mut plan = Self::default();
+        for line in String::from_utf8_lossy(stderr).lines() {
+            if line == "this derivation will be built:" {
+                plan.derivations_to_build = Some(1);
+            } else if line.starts_with("this path will be fetched (") {
+                plan.paths_to_fetch = Some(1);
+            } else if let Some((number, detail)) =
+                line.strip_prefix("these ").and_then(|s| s.split_once(' '))
+            {
+                if detail == "derivations will be built:" {
+                    plan.derivations_to_build = number.parse().ok();
+                } else if detail.starts_with("paths will be fetched (") {
+                    plan.paths_to_fetch = number.parse().ok();
+                }
+            }
+        }
+        // Older versions can omit JSON in dry-run mode. Paths are only a
+        // local presence check, never proof that the daemon validated them.
+        if !stdout.is_empty() {
+            let results: Vec<NixResult> = serde_json::from_slice(stdout)
+                .map_err(|_| CoreError::Nix("plan JSON invalide".into()))?;
+            if results.len() == 2 {
+                let paths: Option<Vec<_>> = results
+                    .iter()
+                    .map(|r| {
+                        if r.outputs.len() != 1 {
+                            return None;
+                        }
+                        let path = Path::new(r.outputs.get("out")?.as_str()?);
+                        let local = path.parent() == Some(Path::new("/nix/store"));
+                        (local && path.file_name().is_some()).then_some(path)
+                    })
+                    .collect();
+                plan.local_outputs_of_two =
+                    paths.map(|paths| paths.iter().filter(|p| p.exists()).count());
+            }
+        }
+        Ok(plan)
+    }
+}
+
+impl NixBuilder {
+    /// Pin only the NixOS system closure, in this job's private export.
+    /// The caller owns the directory and discards it if verification fails.
+    pub fn with_system_root(mut self, export: PathBuf) -> Self {
+        self.system_root = Some(export);
+        self
+    }
+
+    fn prepare(
+        &self,
+        request: &BuildRequest,
+        cancel: &AtomicBool,
+    ) -> Result<(PathBuf, String), CoreError> {
         request.validate()?;
         if cancel.load(Ordering::Relaxed) {
             return Err(CoreError::Cancelled);
@@ -271,39 +356,120 @@ impl ImageBuilder for NixBuilder {
             ));
         }
         let workspace = request.workspace.canonicalize()?;
-        let source = workspace.join("source");
         let home = workspace.join("home");
-        let out = workspace.join("out");
         fs::create_dir(&home)?;
-        fs::create_dir(&out)?;
-        freeze_project(&request.snapshot, &request.consent, &source)?;
-        let nix_version = self.version(&home, cancel)?;
-        let output_path = out.join("image");
-        let mut command = self.command(&home);
-        if self.activity.is_some() {
+        freeze_project(&request.snapshot, &request.consent, &workspace.join("source"))?;
+        let version = self.version(&home, cancel)?;
+        Ok((workspace, version))
+    }
+
+    fn build_command(&self, workspace: &Path, track: bool) -> Command {
+        let mut command = self.command(&workspace.join("home"));
+        if track && self.activity.is_some() {
             command.args(["--log-format", "internal-json"]);
         }
+        command.current_dir(workspace.join("source")).args([
+            "--extra-experimental-features",
+            "nix-command",
+            "--extra-experimental-features",
+            "flakes",
+            "build",
+            "--json",
+            "--no-update-lock-file",
+            "--no-write-lock-file",
+            "--option",
+            "accept-flake-config",
+            "false",
+        ]);
         command
-            .current_dir(&source)
-            .arg("--extra-experimental-features")
-            .arg("nix-command")
-            .arg("--extra-experimental-features")
-            .arg("flakes")
-            .arg("build")
-            .arg("--json")
-            .arg("--no-update-lock-file")
-            .arg("--no-write-lock-file")
-            .arg("--option")
-            .arg("accept-flake-config")
-            .arg("false")
+    }
+
+    fn realise(
+        &self,
+        workspace: &Path,
+        target: &str,
+        link: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<u8>, CoreError> {
+        let mut command = self.build_command(workspace, true);
+        command
             .arg("--out-link")
-            .arg(&output_path)
-            .arg(format!("path:.#{}", request.profile.target_attribute));
+            .arg(link)
+            .arg(format!("path:.#{target}"));
         let (status, stdout, stderr) =
             run_cancellable(&mut command, cancel, self.activity.clone())?;
         if !status.success() {
             return Err(build_failure(status.code(), &stderr));
         }
+        Ok(stdout)
+    }
+
+    /// The dry run uses the same committed tree, lock and targets as the build.
+    /// A plan requires a fresh workspace. Never export raw evaluation logs.
+    pub fn plan(
+        &self,
+        request: &BuildRequest,
+        cancel: &AtomicBool,
+    ) -> Result<BuildPlan, CoreError> {
+        let system = request.system_attribute()?;
+        let (workspace, _) = self.prepare(request, cancel)?;
+        let mut command = self.build_command(&workspace, false);
+        command
+            .args(["--dry-run", "--no-link"])
+            .args(["--option", "allow-import-from-derivation", "false"])
+            .arg(format!("path:.#{system}"))
+            .arg(format!("path:.#{}", request.profile.target_attribute));
+        let (status, stdout, stderr) = run_cancellable(&mut command, cancel, None)?;
+        if !status.success() {
+            return Err(build_failure(status.code(), &stderr));
+        }
+        verify_unchanged(&request.snapshot)?;
+        BuildPlan::parse(&stdout, &stderr)
+    }
+
+    fn pin_system(
+        &self,
+        request: &BuildRequest,
+        workspace: &Path,
+        export: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<(), CoreError> {
+        let target = request.system_attribute()?;
+        if !fs::symlink_metadata(export)?.is_dir()
+            || export.canonicalize()?.starts_with(&request.snapshot.root)
+        {
+            return Err(CoreError::InvalidProject(
+                "dossier d’export hors du projet requis".into(),
+            ));
+        }
+        let directory = export
+            .canonicalize()?
+            .join(format!("gc-{}", request.profile.id));
+        fs::create_dir(&directory)?;
+        let link = directory.join("system");
+        let json = self.realise(workspace, &target, &link, cancel)?;
+        let path = single_output(&json)?;
+        if !path.is_dir() || fs::read_link(link)? != path {
+            return Err(CoreError::AmbiguousOutput);
+        }
+        verify_unchanged(&request.snapshot)
+    }
+}
+
+impl ImageBuilder for NixBuilder {
+    fn build(&self, request: &BuildRequest, cancel: &AtomicBool) -> Result<BuiltImage, CoreError> {
+        let (workspace, nix_version) = self.prepare(request, cancel)?;
+        let out = workspace.join("out");
+        fs::create_dir(&out)?;
+        if let Some(export) = &self.system_root {
+            self.pin_system(request, &workspace, export, cancel)?;
+        }
+        let stdout = self.realise(
+            &workspace,
+            &request.profile.target_attribute,
+            &out.join("image"),
+            cancel,
+        )?;
         verify_unchanged(&request.snapshot)?;
         Ok(BuiltImage {
             path: resolve_image(&stdout, request.profile.encoding)?,

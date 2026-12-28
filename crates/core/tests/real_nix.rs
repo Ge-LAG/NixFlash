@@ -43,6 +43,14 @@ fn offline_module_to_sd_image() {
         root.join("flake.nix"),
         r#"{
   outputs = { self }: {
+    nixosConfigurations.offline.config.system.build.toplevel = builtins.derivation {
+      name = "nixflash-offline-base";
+      system = "@SYSTEM@";
+      builder = "/bin/sh";
+      preferLocalBuild = true;
+      allowSubstitutes = false;
+      args = [ "-eu" "-c" ''/bin/mkdir -p "$out"'' ];
+    };
     packages.@SYSTEM@.sd =
       assert !(builtins.pathExists (./. + "/ignored.txt"));
       assert !(builtins.pathExists (./. + "/.git"));
@@ -52,6 +60,7 @@ fn offline_module_to_sd_image() {
         builder = "/bin/sh";
         preferLocalBuild = true;
         allowSubstitutes = false;
+        base = self.nixosConfigurations.offline.config.system.build.toplevel;
         payload = import ./modules/payload.nix;
         args = [ "-eu" "-c" ''
           /bin/mkdir -p "$out/sd-image" "$out/nix-support"
@@ -116,7 +125,20 @@ target_attribute = "packages.{system}.sd"
         workspace,
     };
     let cancel = AtomicBool::new(false);
-    let built = NixBuilder::default().build(&request, &cancel).unwrap();
+    let planned = tempfile::tempdir().unwrap();
+    let preview = BuildRequest {
+        workspace: planned.path().to_owned(),
+        ..request.clone()
+    };
+    let builder = NixBuilder::default();
+    builder.plan(&preview, &cancel).unwrap();
+    assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+    let built = builder
+        .with_system_root(destination.clone())
+        .build(&request, &cancel)
+        .unwrap();
+    let pinned = destination.join("gc-offline/system");
+    assert!(pinned.is_symlink() && pinned.is_dir());
     assert_eq!(built.builder, BuilderKind::Nix);
     assert!(built.path.ends_with("sd-image/offline.img"));
     let exported = export_image(&built, &destination, &cancel).unwrap();
@@ -146,4 +168,17 @@ target_attribute = "packages.{system}.sd"
         )
         .unwrap();
     assert_eq!(repeated.manifest, manifest);
+    let after = tempfile::tempdir().unwrap();
+    let plan = NixBuilder::default()
+        .plan(
+            &BuildRequest {
+                workspace: after.path().to_owned(),
+                ..preview
+            },
+            &cancel,
+        )
+        .unwrap();
+    if let Some(count) = plan.local_outputs_of_two {
+        assert_eq!(count, 2);
+    }
 }
