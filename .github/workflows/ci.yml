@@ -43,6 +43,7 @@ jobs:
       - name: Diff hygiene
         run: |
           bash -n scripts/pi.sh
+          bash -n scripts/cache.sh
           git diff --check
 
   linux:
@@ -79,6 +80,10 @@ jobs:
   cache-roundtrip:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [single, daemon]
     permissions:
       contents: read
     steps:
@@ -86,6 +91,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare disposable store for offline cache tests
+        if: matrix.store == 'single'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends age nix-bin
@@ -93,5 +99,20 @@ jobs:
           printf '%s\n' 'sandbox = false' 'substituters =' 'build-users-group =' | sudo tee /etc/nix/nix.conf
           sudo install -d -o "$USER" -g "$(id -gn)" /nix /nix/store /nix/var /nix/var/nix
           nix-store --init
+      - name: Prepare a disposable unprivileged client and Nix daemon
+        if: matrix.store == 'daemon'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age nix-bin
+          sudo mkdir -p /etc/nix
+          sudo groupadd --system nixflash-builders
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin -g nixflash-builders -G nixflash-builders nixflash-builder
+          printf '%s\n' 'sandbox = false' 'substituters =' 'build-users-group = nixflash-builders' | sudo tee /etc/nix/nix.conf
+          sudo nix-store --init
+          sudo systemd-run --unit=nixflash-test-daemon /usr/bin/nix-daemon
+          for i in {1..20}; do test -S /nix/var/nix/daemon-socket/socket && break; sleep 1; done
+          test -S /nix/var/nix/daemon-socket/socket
       - name: Probe, pin, encrypt, check, release and restore a disposable fixture
-        run: NIXFLASH_DISPOSABLE_STORE=yes python3 -B tests/cache_roundtrip.py
+        env:
+          NIXFLASH_DISPOSABLE_STORE: ${{ matrix.store == 'single' && 'yes' || 'daemon' }}
+        run: python3 -B tests/cache_roundtrip.py

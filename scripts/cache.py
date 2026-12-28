@@ -299,7 +299,6 @@ class Catalog:
                     free_bytes=shutil.disk_usage("/nix/store").free,
                     key_path=str(self.key), archive_dir=str(self.archives))
 
-
     def keys(self, create=False):
         marker = self.base / "key-id"
         if create and not self.key.exists():
@@ -429,9 +428,9 @@ class Catalog:
             if action == "restore":
                 if not Path(item["path"]).exists():
                     capacity(Path("/nix/store"), sum(sizes.values()))
-                nix("--extra-trusted-public-keys", signer, "copy", "--from", cache.as_uri(),
-                    item["path"], timeout=86400,
-                    error="Import refusé. Vérifier la confiance du démon Nix et l’espace libre (guide Caches).")
+                    nix("--extra-trusted-public-keys", signer, "copy", "--from", cache.as_uri(),
+                        item["path"], timeout=86400,
+                        error="Import refusé. Vérifier la confiance du démon Nix et l’espace libre (guide Caches).")
                 require(measure(item["path"]) == sizes, "Fermeture restaurée différente de l’archive.")
                 self.pin(item)
                 summary["info"] = "Système restauré, mesuré et protégé."

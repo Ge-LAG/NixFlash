@@ -10,8 +10,11 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-if (not __debug__ or os.environ.get("NIXFLASH_DISPOSABLE_STORE") != "yes"
-        or not os.geteuid() or Path("/nix/store").stat().st_uid != os.getuid()):
+DAEMON = os.environ.get("NIXFLASH_DISPOSABLE_STORE") == "daemon"
+if DAEMON and (os.environ.get("GITHUB_ACTIONS") != "true" or not Path("/nix/var/nix/daemon-socket/socket").is_socket()):
+    raise SystemExit("Daemon testing is restricted to the disposable GitHub runner.")
+if (not __debug__ or os.environ.get("NIXFLASH_DISPOSABLE_STORE") not in ("yes", "daemon")
+        or not os.geteuid() or Path("/nix/store").stat().st_uid != (0 if DAEMON else os.getuid())):
     raise SystemExit("Exclusively for an isolated CI store with assertions enabled.")
 with tempfile.TemporaryDirectory() as work:
     home = Path(work)
@@ -128,8 +131,15 @@ with tempfile.TemporaryDirectory() as work:
     # Exactly one synthetic path on this disposable CI runner. No global collection.
     if not Path(path).name.endswith("-nixflash-cache-offline-example") or Path(path).parent != Path("/nix/store"):
         raise SystemExit("Unexpected fixture path")
-    sp.run(["nix-store", "--delete", path], check=True)
+    sp.run((["sudo", "-n"] if DAEMON else []) + ["nix-store", "--delete", path], check=True)
     assert not Path(path).exists()
+    if DAEMON:
+        # The daemon does not trust a temporary signing key from an ordinary user.
+        # Test the documented, one-command import with only this synthetic key.
+        assert unpacked["cache_uri"].startswith(home.as_uri() + "/")
+        sp.run(["sudo", "-n", "nix", "--extra-experimental-features", "nix-command flakes",
+                "--offline", "--extra-trusted-public-keys", unpacked["signing_key"], "copy",
+                "--from", unpacked["cache_uri"], path], check=True)
     restored = cli("restore", "--file", external, "--confirm", proof)
     assert (Path(path) / "value").read_text().endswith("first")
     assert all(e["protected"] and e["present"] for e in restored["entries"])
