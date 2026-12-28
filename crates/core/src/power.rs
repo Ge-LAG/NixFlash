@@ -11,12 +11,29 @@ fn system_tool(name: &str) -> Option<PathBuf> {
     if !cfg!(target_os = "linux") {
         return None;
     }
-    // Nix shell can supply notify-send outside the persistent system profile.
+    // Keep the installed name. Some distributions dispatch coreutils by argv[0]
+    // and link /usr/bin/cat to a multicall executable under /usr/lib.
+    for dir in [
+        "/run/current-system/sw/bin",
+        "/nix/var/nix/profiles/default/bin",
+        "/usr/bin",
+        "/bin",
+    ] {
+        let path = Path::new(dir).join(name);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    // Only the optional notifier is added by our Nix shell. Do not select
+    // power-management programs from the caller's environment.
+    if name != "notify-send" {
+        return None;
+    }
     let shell = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(TOOL_PATH)
-        .chain(std::env::split_paths(&shell).filter(|dir| dir.starts_with("/nix/store")))
+    std::env::split_paths(&shell)
+        .filter(|dir| dir.starts_with("/nix/store"))
         .filter_map(|dir| dir.join(name).canonicalize().ok())
-        .find(|bin| bin.is_file() && (bin.starts_with("/usr/bin") || bin.starts_with("/nix/store")))
+        .find(|bin| bin.is_file() && bin.starts_with("/nix/store"))
 }
 
 fn tool(path: &Path) -> Command {
