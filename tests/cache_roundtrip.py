@@ -67,6 +67,14 @@ with tempfile.TemporaryDirectory() as work:
     git("commit", "-qm", "example")
     old = git("rev-parse", "HEAD")
     assert not cli("probe")["probe"]["present"]
+    # Reproduce the desktop's embedded Python invocation with pinned consent.
+    lock = hashlib.sha256((repo / "flake.lock").read_bytes()).hexdigest()
+    desktop = [sys.executable, "-IB", "-c", (ROOT / "scripts/cache.py").read_text(),
+               "--desktop", "list", "--project", repo, "--revision", old, "--lock"]
+    data = sp.check_output([*desktop, lock], cwd="/")
+    assert json.loads(data)["entries"] == []
+    refused = sp.run([*desktop, "0" * 64], stdout=sp.PIPE, cwd="/")
+    assert refused.returncode and "error" in json.loads(refused.stdout)
     cli("protect", fail=True)
     path = build()
     assert cli("probe")["probe"]["present"]
@@ -131,7 +139,13 @@ with tempfile.TemporaryDirectory() as work:
     # Exactly one synthetic path on this disposable CI runner. No global collection.
     if not Path(path).name.endswith("-nixflash-cache-offline-example") or Path(path).parent != Path("/nix/store"):
         raise SystemExit("Unexpected fixture path")
-    sp.run((["sudo", "-n"] if DAEMON else []) + ["nix-store", "--delete", path], check=True)
+    if DAEMON:
+        # Passing the path to sudo directly puts it in SUDO_COMMAND, a live
+        # environment reference while Nix scans /proc. Send it over stdin.
+        sp.run(["sudo", "-n", "xargs", "-0", "-n1", "nix-store", "--delete"],
+               input=os.fsencode(path) + b"\0", check=True)
+    else:
+        sp.run(["nix-store", "--delete", path], check=True)
     assert not Path(path).exists()
     if DAEMON:
         # The daemon does not trust a temporary signing key from an ordinary user.

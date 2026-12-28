@@ -44,6 +44,7 @@ jobs:
         run: |
           bash -n scripts/pi.sh
           bash -n scripts/cache.sh
+          bash -n scripts/desktop.sh
           git diff --check
 
   linux:
