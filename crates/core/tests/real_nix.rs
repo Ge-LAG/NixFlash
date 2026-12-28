@@ -90,11 +90,7 @@ target_attribute = "packages.{system}.sd"
         ),
     )
     .unwrap();
-    for args in [
-        vec!["init", "-q"],
-        vec!["add", "."],
-        vec!["commit", "-q", "-m", "offline fixture"],
-    ] {
+    let git = |args: &[&str]| {
         assert!(Command::new("git")
             .current_dir(&root)
             .env_clear()
@@ -111,19 +107,25 @@ target_attribute = "packages.{system}.sd"
             .status()
             .unwrap()
             .success());
-    }
-
-    let snapshot = inspect_project(&root).unwrap();
-    let request = BuildRequest {
-        profile: snapshot.profiles[0].clone(),
-        consent: Consent {
-            source_revision: snapshot.revision.clone(),
-            lock_sha256: snapshot.lock_sha256.clone(),
-            accepted: true,
-        },
-        snapshot,
-        workspace,
     };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "offline fixture"]);
+
+    let from_head = |workspace| {
+        let snapshot = inspect_project(&root).unwrap();
+        BuildRequest {
+            profile: snapshot.profiles[0].clone(),
+            consent: Consent {
+                source_revision: snapshot.revision.clone(),
+                lock_sha256: snapshot.lock_sha256.clone(),
+                accepted: true,
+            },
+            snapshot,
+            workspace,
+        }
+    };
+    let request = from_head(workspace);
     let cancel = AtomicBool::new(false);
     let planned = tempfile::tempdir().unwrap();
     let preview = BuildRequest {
@@ -148,7 +150,7 @@ target_attribute = "packages.{system}.sd"
     assert_eq!(manifest.target_attribute, request.profile.target_attribute);
     assert_eq!(manifest.builder, BuilderKind::Nix);
     assert_eq!(
-        fs::read(exported.image_path).unwrap(),
+        fs::read(&exported.image_path).unwrap(),
         b"NixFlash offline fixture - not bootable"
     );
     assert!(!inspect_project(&root).unwrap().dirty);
@@ -181,4 +183,32 @@ target_attribute = "packages.{system}.sd"
     if let Some(count) = plan.local_outputs_of_two {
         assert_eq!(count, 2);
     }
+
+    // A changed module produces different image bytes with a new manifest.
+    // The pinned dependency stays at the same store path and the first
+    // export is still independently verifiable.
+    fs::write(root.join("modules/payload.nix"), r#""revision two""#).unwrap();
+    git(&["commit", "-qam", "change the payload only"]);
+    let next_workspace = tempfile::tempdir().unwrap();
+    let next = tempfile::tempdir().unwrap();
+    let updated = nixflash_core::monitor::BuildMonitor::new(false)
+        .run(
+            NixBuilder::default().with_system_root(next.path().to_owned()),
+            &from_head(next_workspace.path().to_owned()),
+            next.path(),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(
+        fs::read_link(pinned).unwrap(),
+        fs::read_link(next.path().join("gc-offline/system")).unwrap()
+    );
+    assert_eq!(fs::read(updated.image_path).unwrap(), b"revision two");
+    assert_eq!(updated.manifest.lock_sha256, manifest.lock_sha256);
+    assert_ne!(updated.manifest.source_revision, manifest.source_revision);
+    assert_ne!(updated.manifest.sha256, manifest.sha256);
+    assert_eq!(
+        verify_export(&exported.image_path, &exported.manifest_path).unwrap(),
+        manifest
+    );
 }
