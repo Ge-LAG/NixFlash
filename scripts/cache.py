@@ -91,7 +91,9 @@ def environment():
 def run(*cmd, cwd="/", error="Commande refusée. Vérifier les outils et le magasin Nix.",
         timeout=120, data=None):
     result = sp.run([tool(cmd[0]), *cmd[1:]], cwd=cwd, input=data or b"",
-                    stdout=sp.PIPE, stderr=sp.DEVNULL, env=environment(), timeout=timeout)
+                    stdout=sp.PIPE, stderr=sp.PIPE, env=environment(), timeout=timeout)
+    if result.returncode and b"signature" in result.stderr.lower():
+        raise Refused("Signature refusée par Nix. Consulter la procédure multi-utilisateur du guide Caches.")
     require(result.returncode == 0, error)
     return result.stdout
 
@@ -230,7 +232,9 @@ class Catalog:
         require(str(root.readlink()) == item["path"], "La protection a changé. Vérification requise.")
         if not Path(item["path"]).exists():
             return False
-        return os.fsencode(root) in run("nix-store", "--query", "--roots", item["path"]).splitlines()
+        roots = run("nix-store", "--query", "--roots", item["path"]).splitlines()
+        name = os.fsencode(root)
+        return name in roots or name + b" -> " + os.fsencode(item["path"]) in roots
 
     def pin(self, item):
         validate(item)

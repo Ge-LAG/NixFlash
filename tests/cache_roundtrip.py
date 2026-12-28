@@ -91,6 +91,8 @@ with tempfile.TemporaryDirectory() as work:
     sp.run(["nix-store", "--gc", "--print-roots"], stdout=sp.DEVNULL, check=True)
     root = Path(saved["archive_dir"]).parent / "roots" / token
     root.symlink_to(path)
+    orphan = next(e for e in cli("list")["entries"] if e["id"] == token)
+    assert not orphan["protected"]
     cli("pin", "--id", token)
     cli("release", "--id", token, "--confirm", token[:8])
     # Exactly one synthetic path on this disposable CI runner. No global collection.
