@@ -52,7 +52,7 @@ Utiliser un hôte ARM64, un constructeur ARM64 configuré ou une émulation fonc
 **Interface native sur NixOS**. Dans le clone de NixFlash, démarrer la fenêtre en utilisateur ordinaire avec les ressources intégrées.
 
 ```bash
-nix-shell scripts/desktop.nix --run 'npm ci --no-audit --no-fund && npm run build && cargo run --locked --release -p nixflash-desktop --features desktop,custom-protocol'
+bash scripts/desktop.sh
 ```
 
 Saisir le chemin absolu du clone système, inspecter, contrôler la révision, accepter et choisir le profil. Lancer la construction. Le chemin de l’image, sa taille et son empreinte apparaissent à l’export. Le bouton « Ouvrir Raspberry Pi Imager » prépare le catalogue uniquement pour les images SD ARM64 construites par Nix. Le mode de démonstration du navigateur utilise des données fictives.
@@ -70,6 +70,8 @@ Pour une longue construction, le [suivi en direct](SUIVI.md) apparaît automatiq
 <a id="reconstruction"></a>
 
 ### Refaire une image en conservant les paquets déjà construits
+
+**Image déjà construite ?** Avant de lancer une autre construction, ouvrir **Caches du projet → Systèmes → Manifeste d’un export**. Le [guide des caches](CACHES.md) permet de retrouver et protéger le système d’une ancienne révision, y compris si le clone a évolué.
 
 Sur la même machine, conserver le magasin Nix et, sauf mise à jour voulue des dépendances, le même `flake.lock`. Nix réutilise automatiquement les sorties compatibles du magasin, y compris celles d’une construction antérieure classique. La CLI ajoute deux options pour les profils dont le nom correspond à une entrée `nixosConfigurations` du flake. Ainsi, `pi5` doit exposer `nixosConfigurations.pi5.config.system.build.toplevel`. L’identifiant doit être sans point. La configuration doit être celle qu’utilise réellement l’image. Pour un projet sans cette convention, utiliser la construction ordinaire.
 

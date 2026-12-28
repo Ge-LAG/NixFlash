@@ -10,6 +10,18 @@
 | Équiper un Raspberry Pi 5 | microSD avec le système complet | Directement sur la carte |
 | Réinstaller un PC UEFI | Clé USB contenant l’installateur et le système choisi | Sur un autre disque, choisi depuis le PC |
 
+## Retrouver ou sauvegarder une compilation
+
+Sur NixOS, lancer le bureau depuis le clone de NixFlash en utilisateur ordinaire.
+
+```bash
+bash scripts/desktop.sh
+```
+
+Inspecter le clone du système et vérifier sa révision. Après accord, ouvrir **Caches du projet**. Dans **Systèmes**, choisir le profil actuel ou le manifeste JSON d’un ancien export. Vérifier la présence du système puis le protéger. Dans **Archives**, vérifier et restaurer les sauvegardes chiffrées. La première archive crée une clé privée à sauvegarder séparément.
+
+Le [guide des caches](docs/CACHES.md) explique la mesure des dépendances communes, les protections contre le nettoyage, la restauration sur NixOS multi-utilisateur et les commandes équivalentes. Les mêmes fonctions sont accessibles avec `bash scripts/cache.sh --help` sans compiler le bureau.
+
 ## Préparer une microSD depuis un clone local
 
 Sur NixOS, depuis le clone de NixFlash, commencer par inspecter un projet propre contenant `flake.nix`, `flake.lock`, ses modules et `nixflash.toml`. Le premier lancement compile la CLI. Le mode inspection n’évalue pas le projet cible.

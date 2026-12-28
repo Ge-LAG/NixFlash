@@ -556,7 +556,7 @@ def main():
     parser.add_argument("--revision", default="", help="Exact Git commit, default HEAD")
     parser.add_argument("--id", default="", help="Full cache identifier")
     parser.add_argument("--file", "--manifest", default="", help="Absolute archive or manifest path")
-    parser.add_argument("--confirm", default="", help="Release prefix or verified archive fingerprint")
+    parser.add_argument("--confirm", default="", help="Release prefix or verified file fingerprint")
     parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--lock", default="", help=argparse.SUPPRESS)
     args = parser.parse_args()
