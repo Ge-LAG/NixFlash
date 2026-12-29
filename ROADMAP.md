@@ -1,47 +1,57 @@
-# Plan de développement de NixFlash
+<a id="plan-de-développement-de-nixflash"></a>
 
-**Décision de séquencement proposée** — prouver que l’image est la bonne avant d’ouvrir un support. Le premier cas réel vise un Raspberry Pi 5 depuis un poste Linux. Le parcours d’installation sur PC réutilise la préparation du média et ajoute une seconde décision d’effacement sur la machine cible.
+# NixFlash development roadmap
 
-[Vision](Vision.md) · [Détail des travaux](docs/TRAVAUX.md) · [Scénarios d’essai](docs/VALIDATION.md)
+**Proposed sequencing decision** — prove that the image is correct before opening a medium. The first real-world case targets a Raspberry Pi 5 from a Linux workstation. The PC installation workflow reuses media preparation and adds a second erasure decision on the target machine.
 
-Les numéros de version désignent des objectifs. Aucun jalon n’est livré et aucune date de sortie n’est engagée. Les critères de passage s’appliquent séparément à chaque architecture et à chaque profil testé.
+[Vision](Vision.md) · [Detailed work list](docs/TRAVAUX.md) · [Test scenarios](docs/VALIDATION.md)
 
-| Jalon | Ce qu’on peut montrer à la fin | Condition de passage |
+Version numbers designate objectives. No milestone has been delivered and no release date is committed. Advancement criteria apply separately to each architecture and each tested profile.
+
+| Milestone | What can be demonstrated at the end | Advancement condition |
 | --- | --- | --- |
-| [M0 · Faisabilité](docs/TRAVAUX.md#m0) | Deux sorties Nix publiques, une maquette, un inventaire des risques | La construction ARM64 est documentée et les blocages sont reproductibles. Les essais suivants exigent au moins une image construite. |
-| [M1 · 0.1 · Export](docs/TRAVAUX.md#m1) | Sélection d’un profil, image brute, manifeste et rapport expurgé | Un autre testeur exporte sans lecteur, vérifie le fichier et reproduit une erreur sans altérer la source. |
-| [M2 · 0.2 · Simulation](docs/TRAVAUX.md#m2) | Inventaire en lecture seule et copie sur support fictif | Tous les cas de refus prévus bloquent l’écriture. Une altération d’un octet est détectée. |
-| [M3 · 0.3 · Carte microSD](docs/TRAVAUX.md#m3) | Écriture vérifiée, premier accès et démarrage sur Pi 5 | La revue indépendante précède l’essai sur carte dédiée. Les résultats écran, tactile et redémarrage sont publiés séparément. |
-| [M4 · 0.4 · Clé d’installation](docs/TRAVAUX.md#m4) | Installation UEFI x86_64 sans réseau depuis une clé virtuelle | Deux machines virtuelles vierges redémarrent sans la clé, leur disque témoin reste identique. Le PC physique reste à qualifier. |
-| [M5 · Candidat Linux](docs/TRAVAUX.md#m5) | Paquet de test, guide de reprise, liste des compatibilités effectivement mesurées | Une installation vierge reproduit le diagnostic. La licence, le périmètre et la publication font l’objet d’une décision explicite. |
+| [M0 · Feasibility](docs/TRAVAUX.md#m0) | Two public Nix outputs, a mockup, a risk inventory | The ARM64 build is documented and blockers are reproducible. Subsequent tests require at least one built image. |
+| [M1 · 0.1 · Export](docs/TRAVAUX.md#m1) | Profile selection, raw image, manifest and redacted report | Another tester exports without a reader, verifies the file and reproduces an error without altering the source. |
+| [M2 · 0.2 · Simulation](docs/TRAVAUX.md#m2) | Read-only inventory and copy to dummy media | All planned refusal cases block writing. Altering one byte is detected. |
+| [M3 · 0.3 · microSD card](docs/TRAVAUX.md#m3) | Verified write, initial access and boot on Pi 5 | Independent review precedes the test on a dedicated card. Display, touch and reboot results are published separately. |
+| [M4 · 0.4 · Installer drive](docs/TRAVAUX.md#m4) | Offline x86_64 UEFI installation from a virtual drive | Two blank virtual machines reboot without the drive; their control disk remains identical. The physical PC remains to be qualified. |
+| [M5 · Linux candidate](docs/TRAVAUX.md#m5) | Test package, recovery guide, list of actually measured compatibility | A fresh installation reproduces the diagnostic. License, scope and publication require an explicit decision. |
 
-## Première itération
+<a id="première-itération"></a>
 
-Quatre travaux peuvent démarrer en parallèle, sans accès à un disque physique.
+## First iteration
 
-1. **Construire les images témoins.** Partir d’un exemple public minimal, verrouillé, avec un profil Pi 5 tactile et un profil HDMI seul. Donner les commandes, les versions, les sorties et les écarts entre constructeur natif et émulation. Ne dépendre d’aucun dépôt personnel.
-2. **Tracer les cas de refus.** Dessiner le chemin entre le fichier source et ses disques physiques. Produire des inventaires fictifs de machines avec RAID, volumes chiffrés et deux lecteurs similaires.
-3. **Faire essayer le choix du support.** Présenter deux intentions distinctes, « utiliser cette carte dans la machine » et « installer sur un autre disque ». Relever sur quelle destination les testeurs pensent que leurs données seront effacées.
-4. **Délimiter la confiance.** Lister ce que le logiciel peut déduire avant toute évaluation Nix, quels accès sont nécessaires ensuite et quels éléments doivent être exclus des rapports.
+Four tasks can begin in parallel, without accessing a physical disk.
 
-La maquette et l’étude de confiance débloquent le premier sélecteur. L’inventaire et les essais de construction alimentent ensuite deux branches indépendantes du développement. La [carte des travaux](docs/TRAVAUX.md) contient les dépendances exactes.
+1. **Build control images.** Start with a minimal, locked public example, with a touch-enabled Pi 5 profile and an HDMI-only profile. Provide commands, versions, outputs and differences between native builds and emulation. Do not depend on any personal repository.
+2. **Map refusal cases.** Draw the path between the source file and its physical disks. Produce fictional machine inventories with RAID, encrypted volumes and two similar readers.
+3. **Test the choice of medium with users.** Present two distinct intentions: “use this card in the machine” and “install onto another disk.” Record which destination testers believe will have its data erased.
+4. **Define the boundaries of trust.** List what the software can infer before any Nix evaluation, what access is needed afterwards, and which elements must be excluded from reports.
 
-## Choix proposés pour le premier périmètre
+The mockup and the trust study unblock the first selector. The inventory and build tests then feed two independent development branches. The [work map](docs/TRAVAUX.md) contains the exact dependencies.
 
-| Choix | Pourquoi commencer ainsi | Ce qui ferait revoir le choix |
+<a id="choix-proposés-pour-le-premier-périmètre"></a>
+
+## Proposed choices for the initial scope
+
+| Choice | Why start this way | What would lead to revisiting the choice |
 | --- | --- | --- |
-| Linux, interface de bureau et commande locale | Tester le même diagnostic en usage interactif et en automatisation | Le prototype exige des droits administrateur pour la fenêtre ou rend les refus difficiles à comprendre. |
-| Projet Git local propre avec `flake.lock` et cible d’image explicite | Identifier la source exacte et préserver le verrou | Une configuration classique peut être importée dans une copie isolée avec des choix explicites et réversibles. |
-| Raspberry Pi 5 ARM64 puis PC UEFI x86_64 | Vérifier indépendamment démarrage direct et installation sur disque | Les pilotes ou le démarrage échouent sur une variante. Limiter alors la compatibilité au profil démontré. |
-| Disque entier dédié pour la première installation | Éviter la complexité d’un partitionnement partagé | Une procédure distincte de conservation des données est testée et approuvée. |
+| Linux, desktop interface and local command | Test the same diagnostic in interactive use and automation | The prototype requires administrator privileges for the window or makes refusals difficult to understand. |
+| Clean local Git project with `flake.lock` and explicit image target | Identify the exact source and preserve the lock | A conventional configuration can be imported into an isolated copy using explicit, reversible choices. |
+| Raspberry Pi 5 ARM64 followed by x86_64 UEFI PC | Independently verify direct boot and installation onto a disk | Drivers or boot fail on a variant. Compatibility should then be limited to the demonstrated profile. |
+| Dedicated whole disk for the first installation | Avoid the complexity of shared partitioning | A separate procedure for preserving data is tested and approved. |
 
-## À reporter après les parcours locaux
+<a id="à-reporter-après-les-parcours-locaux"></a>
 
-- Import distant public ou privé avec accès temporaire, sans inscription d’identifiant dans le projet.
-- Conversion assistée d’une configuration NixOS classique et inspection des dépendances matérielles.
-- Disques chiffrés, récupération, installation à côté d’un autre système et déploiement distant.
-- Hôte Windows avec constructeur Linux, puis autres architectures après étude des droits et des pilotes.
+## Defer until after the local workflows
 
-## Ce qui constitue une livraison
+- Public or private remote import with temporary access, without storing credentials in the project.
+- Assisted conversion of a conventional NixOS configuration and inspection of hardware dependencies.
+- Encrypted disks, recovery, installation alongside another system, and remote deployment.
+- Windows host with a Linux builder, followed by other architectures after investigating privileges and drivers.
 
-La révision évaluée doit être celle qui a passé les contrôles. Une modification du comportement demande une revue et un essai indépendants. Toute régression d’un test doit être expliquée. Les critères d’un jalon non observés restent signalés comme inconnus. La mise en ligne d’une version est une opération séparée.
+<a id="ce-qui-constitue-une-livraison"></a>
+
+## What constitutes a delivery
+
+The evaluated revision must be the one that passed the checks. A change in behavior requires an independent review and test. Any test regression must be explained. Criteria for a milestone that have not been observed remain marked as unknown. Publishing a release online is a separate operation.

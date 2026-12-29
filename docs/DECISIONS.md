@@ -1,19 +1,27 @@
-# Décisions structurantes
+<a id="décisions-structurantes"></a>
 
-## Arbitrages du 25 décembre 2026
+# Key decisions
 
-Le responsable produit a validé les fondations de la partie A de [Vision](../Vision.md), y compris D1 à D3. Le premier MVP couvre M1 à M4 sur supports exclusivement virtuels avec la stack Rust, Tauri 2, React et TypeScript.
+<a id="arbitrages-du-25-décembre-2026"></a>
 
-Les images synthétiques sont acceptées pour les preuves initiales. La construction Nix réelle, le démarrage Raspberry Pi 5 et le démarrage UEFI x86_64 restent des résultats séparés et non vérifiés tant que Nix, QEMU et le matériel requis ne sont pas disponibles.
+## Decisions of December 25, 2026
 
-Aucune écriture sur un support physique, aucun processus desktop élevé, aucun identifiant réel et aucun disque hôte ne sont autorisés dans les essais. Les statuts de simulation, construction, relecture et démarrage ne sont jamais confondus.
+The product owner approved the foundations of Part A of the [Vision](../Vision.md), including D1 through D3. The first MVP covers M1 through M4 on exclusively virtual media with the Rust, Tauri 2, React and TypeScript stack.
 
-## Organisation
+Synthetic images are accepted for initial evidence. Actual Nix builds, Raspberry Pi 5 booting and x86_64 UEFI booting remain separate, unverified results until Nix, QEMU and the required hardware are available.
 
-Trois agents logiques spécialisés au maximum travaillent en parallèle sur des chemins disjoints. L’environnement ne fournit pas de vrais sous-agents : le parallélisme utilise des appels d’outils groupés, suivis d’une contre-vérification adverse et de tests réellement exécutés.
+No writes to physical media, elevated desktop processes, real credentials or host disks are authorized in tests. Simulation, build, read-back and boot statuses are never conflated.
 
-Method_dev 9.1.0 est référencé par le dépôt, mais son moteur privé n’est pas installé localement. Les fichiers publics de suivi ne sont pas réécrits à la main ; ce document conserve les arbitrages en attendant le rattachement du kit privé.
+<a id="organisation"></a>
 
-## Preuves de la première passe
+## Organization
 
-Les résultats exécutés et les limites du MVP virtuel sont consignés dans [MVP.md](MVP.md). Ils ne modifient pas les statuts du plan sans l’outil officiel.
+At most three specialized logical agents work in parallel on disjoint paths. The environment does not provide actual subagents: parallelism uses grouped tool calls, followed by adversarial cross-checking and actually executed tests.
+
+The repository references Method_dev 9.1.0, but its private engine is not installed locally. Public tracking files are not rewritten by hand; this document preserves decisions while waiting for the private kit to be attached.
+
+<a id="preuves-de-la-première-passe"></a>
+
+## Evidence from the first pass
+
+Executed results and virtual MVP limitations are recorded in [MVP.md](MVP.md). They do not change roadmap statuses without the official tool.

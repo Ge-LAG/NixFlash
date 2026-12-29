@@ -1,75 +1,89 @@
-# MVP virtuel 0.1.0 — preuves et limites
+<a id="mvp-virtuel-010--preuves-et-limites"></a>
 
-**Révision de référence : branche `vibe/nixflash-mvp-a0cbf6`, 25 décembre 2026.** Ce document distingue les résultats réellement exécutés des fonctions seulement implémentées ou non vérifiées. Il ne vaut ni qualification matérielle ni autorisation d’écriture.
+# Virtual MVP 0.1.0 — evidence and limitations
 
-## Résultat démontré
+**Reference revision: branch `vibe/nixflash-mvp-a0cbf6`, December 25, 2026.** This document distinguishes results actually executed from functions that are merely implemented or unverified. It constitutes neither hardware qualification nor permission to write.
 
-Le parcours suivant fonctionne sur des fichiers temporaires, sans Nix, sans QEMU et sans périphérique :
+<a id="résultat-démontré"></a>
 
-1. inspection d’un projet Git local sans évaluation de la flake ;
-2. consentement lié à la révision et à l’empreinte du verrou ;
-3. construction d’une image synthétique explicitement `NOT BOOTABLE` ;
-4. export brut avec manifeste SHA-256 et vérification indépendante ;
-5. inventaire de disques virtuels et refus motivé des cibles protégées ;
-6. plan lié à l’image, à l’inode, à la taille et à la génération de l’inventaire ;
-7. copie bornée, verrou exclusif, synchronisation et relecture ;
-8. bundle synthétique hors ligne, seconde confirmation liée à la machine et installation virtuelle relue ;
-9. préservation des empreintes de la clé de démarrage et du disque témoin.
+## Demonstrated result
 
-Le rapport produit par la CLI contient `builder=synthetic`, `simulation=true` et `reboot_observed=false`.
+The following workflow works on temporary files, without Nix, QEMU or a device:
 
-## Preuves exécutées
+1. inspection of a local Git project without evaluating the flake;
+2. consent bound to the revision and the lock fingerprint;
+3. build of a synthetic image explicitly marked `NOT BOOTABLE`;
+4. raw export with SHA-256 manifest and independent verification;
+5. inventory of virtual disks and reasoned refusal of protected targets;
+6. plan bound to the image, inode, size and inventory generation;
+7. bounded copy, exclusive lock, synchronization and read-back;
+8. synthetic offline bundle, second confirmation bound to the machine and read-back-verified virtual installation;
+9. preservation of the boot drive and control disk fingerprints.
 
-| Contrôle | Résultat |
+The report produced by the CLI contains `builder=synthetic`, `simulation=true` and `reboot_observed=false`.
+
+<a id="preuves-exécutées"></a>
+
+## Executed evidence
+
+| Check | Result |
 | --- | --- |
-| `cargo fmt --all -- --check` | Réussi |
-| `cargo clippy --workspace --all-targets -- -D warnings` | Réussi |
-| `cargo test --workspace` | 39 tests Rust réussis |
-| `npm run check` | Réussi |
-| `npm test -- --reporter=dot` | 5 tests React réussis |
-| `npm run build` | Build Vite réussi |
-| `python scripts/verifier_plan.py` | Plan cohérent, 26 travaux, 14 repères, liens valides |
-| `python -m unittest discover -s tests -v` | 7 tests Python réussis |
-| `git diff --check` | Réussi |
-| `cargo run -p nixflash-cli -- demo <répertoire-temporaire>` | Export, copie relue et installation virtuelle réussis |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Passed |
+| `cargo test --workspace` | 39 Rust tests passed |
+| `npm run check` | Passed |
+| `npm test -- --reporter=dot` | 5 React tests passed |
+| `npm run build` | Vite build passed |
+| `python scripts/verifier_plan.py` | Consistent plan, 26 tasks, 14 references, valid links |
+| `python -m unittest discover -s tests -v` | 7 Python tests passed |
+| `git diff --check` | Passed |
+| `cargo run -p nixflash-cli -- demo <répertoire-temporaire>` | Export, read-back-verified copy and virtual installation passed |
 
-Les tests couvrent notamment les flux raw et Zstandard, la troncature, l’annulation, le non-écrasement, les secrets injectés, les arguments et l’environnement d’un faux exécutable Nix, les sorties ambiguës, deux lecteurs de même capacité, les liens symboliques, la cible trop petite, le verrou concurrent, la corruption d’un octet, la troncature et le remplacement de cible pendant la copie, la permutation des disques, le changement de machine et l’interruption après le premier octet.
+The tests cover, among other things, raw and Zstandard streams, truncation, cancellation, non-overwriting, injected secrets, arguments and environment of a fake Nix executable, ambiguous outputs, two readers of the same capacity, symbolic links, a target that is too small, concurrent locking, one-byte corruption, truncation and target replacement during copying, disk reordering, machine changes and interruption after the first byte.
 
-## Couverture par jalon
+<a id="couverture-par-jalon"></a>
 
-| Jalon | État démontré | Limite |
+## Coverage by milestone
+
+| Milestone | Demonstrated status | Limitation |
 | --- | --- | --- |
-| M0 · Faisabilité | Contrats, menaces, profils déclarés et gabarits Pi 5/PC | Gabarits non verrouillés et non qualifiés ; pas d’image Nix construite |
-| M1 · Export | Parcours synthétique complet, manifeste et diagnostic expurgé | Adaptateur Nix testé avec un exécutable factice, pas avec Nix réel |
-| M2 · Simulation | Protections, confirmation révocable, copie et relecture sur fichiers virtuels | Inventaire Linux implémenté en lecture seule, non qualifié sur l’hôte |
-| M3 · Carte microSD | Équivalent virtuel du verrou, de la copie et de la relecture | Pas d’UDisks2/polkit, de premier accès, de TFT, de Plasma/Labwc ou de Pi 5 |
-| M4 · Clé d’installation | Bundle synthétique, double confirmation, témoin préservé et installation relue | Pas de fermeture Nix réelle, de partitionnement UEFI ou de démarrage QEMU |
-| M5 · Candidat Linux | Non démarré | Aucun paquet publié |
+| M0 · Feasibility | Contracts, threats, declared profiles and Pi 5/PC templates | Unlocked and unqualified templates; no Nix image built |
+| M1 · Export | Complete synthetic workflow, manifest and redacted diagnostic | Nix adapter tested with a dummy executable, not with actual Nix |
+| M2 · Simulation | Protections, revocable confirmation, copy and read-back on virtual files | Linux inventory implemented read-only, not qualified on the host |
+| M3 · microSD card | Virtual equivalent of locking, copying and read-back | No UDisks2/polkit, initial access, TFT, Plasma/Labwc or Pi 5 |
+| M4 · Installer drive | Synthetic bundle, double confirmation, preserved control disk and read-back-verified installation | No actual Nix closure, UEFI partitioning or QEMU boot |
+| M5 · Linux candidate | Not started | No package published |
 
-Les statuts publics de `.method/map.json` et la vue générée `docs/TRAVAUX.md` n’ont pas été modifiés à la main. Le moteur privé Method_dev 9.1.0 étant absent, ce document constitue le point de reprise factuel en attendant sa réconciliation par l’outil officiel.
+Public statuses in `.method/map.json` and the generated view `docs/TRAVAUX.md` have not been edited by hand. Since the private Method_dev 9.1.0 engine is absent, this document constitutes the factual resumption point pending reconciliation by the official tool.
 
-## Architecture livrée
+<a id="architecture-livrée"></a>
 
-- `crates/core` : inspection, consentement, construction Nix ou synthétique, export atomique, manifeste et diagnostic par liste de champs admis.
-- `crates/device` : inventaire, éligibilité, plans, confirmations, fichiers virtuels à magic header, verrou, copie et relecture.
-- `crates/installer` : bundle, seconde confirmation, exclusion de la clé et des témoins, installation virtuelle et récupération.
-- `crates/cli` : adaptateur en ligne de commande et parcours `demo`.
-- `src-tauri/src/engine.rs` : état local verrouillé, chemins conservés côté moteur et aliases séparés des identités techniques.
-- `src-tauri/src/commands.rs` : commandes Tauri minces sans logique de sécurité ajoutée.
-- `ui` : parcours React/TypeScript français/anglais, accessible au clavier, sans police ni appel réseau distant.
+## Delivered architecture
 
-Les fonctions virtuelles refusent les liens symboliques, les fichiers non réguliers et tout fichier dépourvu du magic header NixFlash. Le frontend ne fournit jamais de chemin d’écriture arbitraire. Aucun writer de périphérique bloc n’est inclus dans ce MVP.
+- `crates/core`: inspection, consent, Nix or synthetic build, atomic export, manifest and diagnostic based on an allowlist of fields.
+- `crates/device`: inventory, eligibility, plans, confirmations, virtual files with magic header, locking, copying and read-back.
+- `crates/installer`: bundle, second confirmation, exclusion of the drive and control disks, virtual installation and recovery.
+- `crates/cli`: command-line adapter and `demo` workflow.
+- `src-tauri/src/engine.rs`: locked local state, paths retained on the engine side and separate aliases from technical identities.
+- `src-tauri/src/commands.rs`: thin Tauri commands without added security logic.
+- `ui`: French/English React/TypeScript workflow, keyboard accessible, without remote fonts or network calls.
 
-## Limites et preuves non acquises
+The virtual functions refuse symbolic links, non-regular files and any file without the NixFlash magic header. The frontend never supplies an arbitrary write path. No block device writer is included in this MVP.
 
-- **Nix réel : non vérifié.** Nix est absent du sandbox. Les tests utilisent un exécutable factice pour contrôler arguments, environnement, annulation et sorties.
-- **Démarrages ARM64/x86_64 : non vérifiés.** QEMU est absent. Aucun résultat de boot n’est déduit d’une copie relue.
-- **Fenêtre native Tauri : compilation non aboutie dans le sandbox.** `cargo check -p nixflash-desktop --features desktop` s’arrête dans `glib-sys` car `pkg-config` et GLib sont absents. Le moteur desktop et le frontend sont testés séparément ; aucune fenêtre native n’a été lancée.
-- **Supports physiques : aucun essai.** Aucun périphérique bloc n’a été ouvert en écriture, aucun processus élevé n’a été utilisé et aucun identifiant réel n’a été injecté.
-- **Installation hors ligne réelle : non vérifiée.** Un manifeste Nix ne peut pas déclarer son bundle complet sans mesure de fermeture ; seul le mode synthétique est accepté à ce stade.
-- **Raspberry Pi 5 TFT/tactile et bureaux : non vérifiés.** Les gabarits de `profiles/reference` ne sont ni verrouillés ni qualifiés.
+<a id="limites-et-preuves-non-acquises"></a>
 
-## Reproduire
+## Limitations and evidence not yet obtained
+
+- **Actual Nix: unverified.** Nix is absent from the sandbox. Tests use a dummy executable to check arguments, environment, cancellation and outputs.
+- **ARM64/x86_64 booting: unverified.** QEMU is absent. No boot outcome is inferred from a read-back-verified copy.
+- **Native Tauri window: build not completed in the sandbox.** `cargo check -p nixflash-desktop --features desktop` stops in `glib-sys` because `pkg-config` and GLib are absent. The desktop engine and frontend are tested separately; no native window has been launched.
+- **Physical media: no tests.** No block device has been opened for writing, no elevated process has been used and no real credential has been injected.
+- **Actual offline installation: unverified.** A Nix manifest cannot declare its bundle complete without measuring its closure; only synthetic mode is accepted at this stage.
+- **Raspberry Pi 5 TFT/touch and desktop environments: unverified.** The templates in `profiles/reference` are neither locked nor qualified.
+
+<a id="reproduire"></a>
+
+## Reproduce
 
 ```bash
 cargo fmt --all -- --check
@@ -86,9 +100,11 @@ out="$(mktemp -d)"
 cargo run -p nixflash-cli -- demo "$out"
 ```
 
-## Prochaines actions avant tout essai matériel
+<a id="prochaines-actions-avant-tout-essai-matériel"></a>
 
-1. Sur un poste Linux autorisé, installer Nix, QEMU et les prérequis Tauri documentés par la distribution, sans élévation dans les tests automatisés.
-2. Reviewer les gabarits, générer un vrai `flake.lock`, construire les images et consigner séparément construction, copie, relecture et démarrage.
-3. Implémenter et mesurer la fermeture hors ligne, le partitionnement UEFI et le premier accès sans secret partagé.
-4. Faire une revue destructive indépendante sur machines jetables. Ne proposer une carte ou une clé physique qu’après autorisation explicite de la personne présente.
+## Next actions before any hardware testing
+
+1. On an authorized Linux workstation, install Nix, QEMU and the Tauri prerequisites documented by the distribution, without elevation in automated tests.
+2. Review the templates, generate a real `flake.lock`, build the images, and record build, copy, read-back and boot separately.
+3. Implement and measure the offline closure, UEFI partitioning and initial access without a shared secret.
+4. Perform an independent destructive review on disposable machines. Only propose a physical card or drive after explicit permission from the person present.

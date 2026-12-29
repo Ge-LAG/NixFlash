@@ -1,49 +1,59 @@
-# Suivre une construction NixOS
+<a id="suivre-une-construction-nixos"></a>
 
-Le suivi commence après l’accord sur le projet et sa révision. Il concerne la tâche lancée depuis cette version de NixFlash. Il ne rejoint pas une construction déjà lancée, ne modifie pas le système cible et ne demande aucun support.
+# Monitor a NixOS build
 
-## Depuis le bureau ou le terminal
+Monitoring begins after approval of the project and its revision. It covers the task started from this version of NixFlash. It does not attach to an already-running build, does not alter the target system and requires no medium.
 
-Dans la fenêtre native, choisir le profil, puis les options souhaitées avant de cliquer sur **Construire et exporter**. Les deux cases sont désactivées par défaut. La démonstration du navigateur n’interroge aucun capteur.
+<a id="depuis-le-bureau-ou-le-terminal"></a>
 
-Dans Konsole, pour une nouvelle construction sans ouverture d’Imager, utiliser par exemple la commande suivante avec un clone de confiance.
+## From the desktop or terminal
+
+In the native window, select the profile, then the desired options before clicking **Build and export** (Construire et exporter). Both checkboxes are disabled by default. The browser demonstration queries no sensors.
+
+In Konsole, for a new build without opening Imager, use for example the following command with a trusted clone.
 
 ```bash
 bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --eco --notify
 ```
 
-| Choix | Effet |
+| Choice | Effect |
 | --- | --- |
-| Sans option | Le suivi apparaît sur le terminal interactif. Le profil actif reste inchangé. |
-| `--eco` | Demande au service de profils du poste de maintenir le mode économie pendant le calcul, l’export et la relecture. |
-| `--notify` | Demande au bureau Linux une notification locale de réussite ou d’échec. |
-| `--no-progress` | Désactive le tableau de bord en terminal. |
-| `--progress` | Autorise les relevés sur la sortie d’erreur même si elle est redirigée. Un fichier ainsi créé peut contenir des noms de composants et des mesures locales. |
+| No option | Monitoring appears in the interactive terminal. The active profile remains unchanged. |
+| `--eco` | Asks the workstation's profile service to hold power-saving mode throughout computation, export and read-back. |
+| `--notify` | Requests a local success or failure notification from the Linux desktop. |
+| `--no-progress` | Disables the terminal dashboard. |
+| `--progress` | Enables readings on standard error even if it is redirected. A file created this way can contain component names and local measurements. |
 
-Les commandes `pi` et `export` acceptent ces options pour une construction réelle. La sortie standard conserve son JSON. L’inspection et la simulation refusent les options de suivi. Une opération courte peut se terminer avant le premier relevé.
+The `pi` and `export` commands accept these options for an actual build. Standard output retains its JSON. Inspection and simulation refuse monitoring options. A short operation may finish before the first reading.
 
-## Interpréter le tableau
+<a id="interpréter-le-tableau"></a>
 
-1. **Préparation**. NixFlash contrôle les conditions de lancement et, si demandé, vérifie le mode Éco.
-2. **Construction Nix**. Un composant actif, les constructions simultanées et les substitutions en cours apparaissent selon les événements reçus. Le compteur terminé / prévu concerne les constructions Nix. Le total peut évoluer. La substitution d’un paquet depuis un cache, la durée d’une compilation et la taille de l’image ne se déduisent pas de ce compteur.
-3. **Export**. NixFlash écrit les octets bruts en calculant leur SHA-256, avec décompression si nécessaire.
-4. **Relecture**. Le logiciel relit l’image et compare sa taille et son empreinte au manifeste. Une réussite concerne ces fichiers uniquement. L’ouverture éventuelle d’Imager intervient ensuite.
+## Interpreting the dashboard
 
-Le suivi utilise les événements `internal-json` émis sur la sortie d’erreur de Nix. Ce format interne peut évoluer. Des événements absents ou inconnus, un cache déjà rempli ou une longue étape sans nouveau message peuvent laisser le détail vide. Le temps écoulé reste visible. Aucun pourcentage global ou délai de fin n’est extrapolé.
+1. **Preparation.** NixFlash checks launch conditions and, if requested, verifies Eco mode.
+2. **Nix build.** An active component, simultaneous builds and ongoing substitutions are shown according to the events received. The completed / planned counter concerns Nix builds. The total may change. The substitution of a package from a cache, compile duration and image size cannot be inferred from this counter.
+3. **Export.** NixFlash writes the raw bytes while calculating their SHA-256, with decompression if needed.
+4. **Read-back.** The software reads the image back and compares its size and fingerprint with the manifest. Success applies only to these files. If Imager is opened, that happens afterwards.
 
-La charge CPU et la RAM concernent l’ensemble de la machine locale, y compris si le calcul est délégué à un constructeur distant. Le premier calcul CPU nécessite deux relevés. La température provient d’une sonde processeur ou SoC reconnue, notamment Tctl sur certains processeurs AMD. Les watts AMDGPU correspondent au capteur GPU ou APU disponible. Ils ne mesurent pas la consommation à la prise. Une mesure inconnue reste indisponible. Le suivi ne règle aucun seuil thermique.
+Monitoring uses `internal-json` events emitted on Nix's standard error. This internal format may evolve. Missing or unknown events, an already populated cache, or a long stage with no new messages can leave the details empty. Elapsed time remains visible. No overall percentage or estimated completion time is extrapolated.
 
-## Mode Éco et notification
+CPU load and RAM concern the entire local machine, even if computation is delegated to a remote builder. The first CPU calculation requires two readings. Temperature comes from a recognized processor or SoC sensor, notably Tctl on some AMD processors. AMDGPU watts correspond to the available GPU or APU sensor. They do not measure power at the wall. An unknown measurement remains unavailable. Monitoring does not set any thermal threshold.
 
-Le profil est lu avec `powerprofilesctl get`. L’option Éco utilise un maintien temporaire par `powerprofilesctl launch --profile power-saver`. Le profil concerne tout l’ordinateur. NixFlash contrôle le profil actif avant de lancer Nix. Si le service ou le profil manque, la tâche est refusée. Vérifier le service ou relancer sans cette option. Une intervention manuelle ou un redémarrage du service peut interrompre le maintien. Le suivi le signale si la lecture ne confirme plus le mode Éco. Aucune réactivation forcée n’a lieu.
+<a id="mode-éco-et-notification"></a>
 
-À la fin du calcul et de la vérification, NixFlash ferme le canal du programme de maintien, y compris en cas d’erreur. Le service décide ensuite du profil selon les autres demandes encore actives. NixFlash ne lance jamais `powerprofilesctl set`. Le maintien ne bloque pas la mise en veille. Pour contrôler le comportement depuis un second terminal Linux, utiliser `powerprofilesctl get` et `powerprofilesctl list-holds` avant, pendant et après l’essai.
+## Eco mode and notification
 
-La notification passe par `notify-send` si le bureau l’autorise. Elle ne contient ni chemin, ni profil de projet, ni journal Nix. L’annulation dans la fenêtre native peut aussi générer une notification. Une interruption brutale du processus ou Ctrl+C dans le terminal ne garantit ni notification ni nettoyage des fichiers temporaires.
+The profile is read using `powerprofilesctl get`. The Eco option uses a temporary hold through `powerprofilesctl launch --profile power-saver`. The profile affects the entire computer. NixFlash checks the active profile before launching Nix. If the service or profile is missing, the task is refused. Check the service or restart without this option. Manual intervention or a service restart may interrupt the hold. Monitoring reports this if reading no longer confirms Eco mode. No forced reactivation takes place.
 
-## Vérifier sans carte
+When computation and verification end, NixFlash closes the channel of the holding program, including on error. The service then decides which profile to use based on other active requests. NixFlash never invokes `powerprofilesctl set`. The hold does not prevent suspension. To check behavior from a second Linux terminal, use `powerprofilesctl get` and `powerprofilesctl list-holds` before, during and after the test.
 
-- Lancer les [contrôles du projet](../README.md#contrôles) sur Linux. Les tests emploient de faux événements Nix, des capteurs simulés, des fichiers temporaires et un faux service de profils. Le test de construction Nix hors ligne est réservé à la machine jetable de la CI.
-- Avec une image de test, vérifier les états sans métriques et sans total, puis l’annulation, la relance et la relecture. Ne pas sélectionner de périphérique.
-- Vérifier le profil et l’absence de maintien résiduel après une réussite et un échec. Contrôler la réception de la notification sur le bureau utilisé.
-- Comparer le JSON exporté au manifeste. Les mesures de la machine, journaux et noms de composants actifs ne sont ajoutés ni au manifeste ni au rapport de diagnostic.
+The notification uses `notify-send` if the desktop allows it. It contains neither a path, nor project profile, nor Nix log. Cancellation in the native window may also generate a notification. Abrupt termination of the process or Ctrl+C in the terminal guarantees neither notification nor cleanup of temporary files.
+
+<a id="vérifier-sans-carte"></a>
+
+## Verify without a card
+
+- Run the [project checks](../README.md#contrôles) on Linux. Tests use fake Nix events, simulated sensors, temporary files and a fake profile service. The offline Nix build test is reserved for the disposable CI machine.
+- With a test image, check states with no metrics and no total, then cancellation, restart and read-back. Do not select any device.
+- Check the profile and absence of residual holds after both success and failure. Verify receipt of the notification on the desktop in use.
+- Compare the exported JSON with the manifest. Machine measurements, logs and active component names are added neither to the manifest nor to the diagnostic report.

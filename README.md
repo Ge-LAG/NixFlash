@@ -1,53 +1,61 @@
 # NixFlash
 
-**Préparer son système NixOS depuis une configuration déclarative.** NixFlash est un utilitaire de bureau et une CLI qui construisent une image, vérifient ses octets et préparent une carte ou une clé d’installation.
+**Prepare your NixOS system from a declarative configuration.** NixFlash is a desktop utility and a CLI that build an image, verify its bytes, and prepare a card or installer drive.
 
-> **26 décembre 2026 • Préparation Raspberry Pi 5.** NixFlash peut construire le profil d’un clone Git local, exporter l’image brute, la relire et la proposer à Raspberry Pi Imager. Imager gère le choix de la carte, l’effacement et la vérification physique. Le moteur d’écriture interne reste limité aux fichiers virtuels. La qualification sur matériel reste à faire.
+> **December 26, 2026 • Raspberry Pi 5 preparation.** NixFlash can build a profile from a local Git clone, export the raw image, read it back, and offer it to Raspberry Pi Imager. Imager handles card selection, erasure, and physical verification. The internal writing engine remains limited to virtual files. Hardware qualification is still pending.
 
-| Je veux… | Support préparé | Où fonctionnera NixOS ? |
+| I want to… | Prepared medium | Where will NixOS run? |
 | --- | --- | --- |
-| Conserver une image pour plus tard | Fichier image brut et manifeste SHA-256 | Sur le support qui recevra l’image |
-| Équiper un Raspberry Pi 5 | microSD avec le système complet | Directement sur la carte |
-| Réinstaller un PC UEFI | Clé USB contenant l’installateur et le système choisi | Sur un autre disque, choisi depuis le PC |
+| Keep an image for later | Raw image file and SHA-256 manifest | On the medium that receives the image |
+| Set up a Raspberry Pi 5 | microSD card with the complete system | Directly on the card |
+| Reinstall a UEFI PC | USB drive containing the installer and selected system | On another disk, selected on the PC |
 
-## Retrouver ou sauvegarder une compilation
+<a id="retrouver-ou-sauvegarder-une-compilation"></a>
 
-Sur NixOS, lancer le bureau depuis le clone de NixFlash en utilisateur ordinaire.
+## Retrieve or back up a build
+
+On NixOS, start the desktop application from the NixFlash clone as an ordinary user.
 
 ```bash
 bash scripts/desktop.sh
 ```
 
-Inspecter le clone du système et vérifier sa révision. Après accord, ouvrir **Caches du projet**. Dans **Systèmes**, choisir le profil actuel ou le manifeste JSON d’un ancien export. Vérifier la présence du système puis le protéger. Dans **Archives**, vérifier et restaurer les sauvegardes chiffrées. La première archive crée une clé privée à sauvegarder séparément.
+Inspect the system clone and verify its revision. After approval, open **Project caches** (Caches du projet). Under **Systems** (Systèmes), select the current profile or the JSON manifest of an older export. Verify that the system is present, then protect it. Under **Archives**, verify and restore encrypted backups. The first archive creates a private key that must be backed up separately.
 
-Le [guide des caches](docs/CACHES.md) explique la mesure des dépendances communes, les protections contre le nettoyage, la restauration sur NixOS multi-utilisateur et les commandes équivalentes. Les mêmes fonctions sont accessibles avec `bash scripts/cache.sh --help` sans compiler le bureau.
+The [cache guide](docs/CACHES.md) explains how to measure shared dependencies, protect against garbage collection, restore on multi-user NixOS, and use equivalent commands. The same functions are available with `bash scripts/cache.sh --help` without compiling the desktop application.
 
-## Préparer une microSD depuis un clone local
+<a id="préparer-une-microsd-depuis-un-clone-local"></a>
 
-Sur NixOS, depuis le clone de NixFlash, commencer par inspecter un projet propre contenant `flake.nix`, `flake.lock`, ses modules et `nixflash.toml`. Le premier lancement compile la CLI. Le mode inspection n’évalue pas le projet cible.
+## Prepare a microSD card from a local clone
+
+On NixOS, from the NixFlash clone, start by inspecting a clean project containing `flake.nix`, `flake.lock`, its modules, and `nixflash.toml`. The first run compiles the CLI. Inspection mode does not evaluate the target project.
 
 ```bash
 bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --inspect
 ```
 
-Le [guide Raspberry Pi](docs/PI.md) décrit le contrat du flake, le lancement de l’interface native, la construction et le passage à Imager avec `--imager`. Le [bilan technique](docs/AUDIT.md) distingue les contrôles automatiques des essais restant à faire.
+The [Raspberry Pi guide](docs/PI.md) describes the flake contract, launching the native interface, building, and handing off to Imager with `--imager`. The [technical review](docs/AUDIT.md) distinguishes automated checks from tests that remain to be performed.
 
-Après une modification, la CLI Pi propose `--plan` pour estimer le travail restant. Dans la fenêtre locale, cocher « Conserver le système pour les prochaines images » pour protéger le système dans le magasin Nix. Cette case correspond à `--incremental` dans la CLI. Le [guide de reconstruction](docs/PI.md#reconstruction) détaille les prérequis, le coût en espace et la libération du cache.
+After a change, the Pi CLI offers `--plan` to estimate the remaining work. In the local window, select “Conserver le système pour les prochaines images” (Keep the system for subsequent images) to protect the system in the Nix store. This checkbox corresponds to `--incremental` in the CLI. The [rebuild guide](docs/PI.md#reconstruction) details prerequisites, space costs and releasing the cache.
 
-Le [tableau de bord](docs/SUIVI.md) indique l’étape, la durée, le travail annoncé par Nix et les mesures de l’ordinateur qui construit l’image. Il apparaît dans la fenêtre native et dans le terminal. Le mode Éco temporaire et la notification de fin sont facultatifs. Aucune mesure n’est jointe à l’image.
+The [dashboard](docs/SUIVI.md) shows the stage, duration, work reported by Nix, and measurements from the computer building the image. It appears in the native window and terminal. Temporary Eco mode and the completion notification are optional. No measurements are attached to the image.
 
-## Essayer le MVP sans Nix et sans périphérique
+<a id="essayer-le-mvp-sans-nix-et-sans-périphérique"></a>
 
-Prérequis : Rust, Node.js 22, Git et Python 3.10+. La démonstration ne demande ni Nix, ni QEMU, ni droits administrateur.
+## Try the MVP without Nix or a device
+
+Prerequisites: Rust, Node.js 22, Git, and Python 3.10+. The demonstration requires neither Nix nor QEMU nor administrator privileges.
 
 ```bash
 out="$(mktemp -d)"
 cargo run -p nixflash-cli -- demo "$out"
 ```
 
-La commande exporte une image synthétique marquée `NOT BOOTABLE`, son manifeste, puis effectue une copie relue et une installation simulée sur des fichiers `.virtual`. Elle affiche `simulation=true` et `reboot_observed=false`. Le répertoire doit être nouveau : aucune destination existante n’est écrasée.
+The command exports a synthetic image marked `NOT BOOTABLE` and its manifest, then performs a read-back-verified copy and a simulated installation onto `.virtual` files. It displays `simulation=true` and `reboot_observed=false`. The directory must be new: no existing destination is overwritten.
 
-## Contrôles
+<a id="contrôles"></a>
+
+## Checks
 
 ```bash
 cargo fmt --all -- --check
@@ -62,21 +70,23 @@ python -m unittest discover -s tests -v
 git diff --check
 ```
 
-La fenêtre native utilise Tauri 2 avec la feature Rust `desktop`. Ses bibliothèques système Linux sont documentées dans [docs/MVP.md](docs/MVP.md#limites-et-preuves-non-acquises). Le moteur desktop est testable sans GTK :
+The native window uses Tauri 2 with the Rust `desktop` feature. Its Linux system libraries are documented in [docs/MVP.md](docs/MVP.md#limites-et-preuves-non-acquises). The desktop engine can be tested without GTK:
 
 ```bash
 cargo test -p nixflash-desktop
 ```
 
-## Se repérer
+<a id="se-repérer"></a>
 
-- [Vision du produit](Vision.md) — fondations validées et résultats attendus.
-- [Décisions structurantes](docs/DECISIONS.md) — arbitrages du responsable produit.
-- [Preuves du MVP](docs/MVP.md) — fonctions démontrées, commandes et limites.
-- [Plan de développement](ROADMAP.md) — jalons et critères de passage.
-- [Travaux détaillés](docs/TRAVAUX.md) — dépendances et critères d’acceptation.
-- [Architecture](docs/ARCHITECTURE.md) — frontières du moteur et modèle de confiance.
-- [Protocole de validation](docs/VALIDATION.md) — scénarios de refus et qualification matérielle future.
-- [Contribuer](CONTRIBUTING.md) — contrôles locaux et gestion du suivi.
+## Finding your way around
 
-Les exemples et rapports publiés doivent rester anonymes. Ne jamais joindre de configuration personnelle, de jeton, d’image de support ou de journal brut. Aucune écriture sur un support physique n’est autorisée sans décision explicite du responsable produit présent devant la machine.
+- [Product vision](Vision.md) — approved foundations and expected results.
+- [Key decisions](docs/DECISIONS.md) — decisions made by the product owner.
+- [MVP evidence](docs/MVP.md) — demonstrated functions, commands and limitations.
+- [Development roadmap](ROADMAP.md) — milestones and advancement criteria.
+- [Detailed work list](docs/TRAVAUX.md) — dependencies and acceptance criteria.
+- [Architecture](docs/ARCHITECTURE.md) — engine boundaries and trust model.
+- [Validation protocol](docs/VALIDATION.md) — refusal scenarios and future hardware qualification.
+- [Contributing](CONTRIBUTING.md) — local checks and progress tracking.
+
+Published examples and reports must remain anonymous. Never attach personal configurations, tokens, media images or raw logs. No writing to physical media is authorized without an explicit decision by the product owner present at the machine.

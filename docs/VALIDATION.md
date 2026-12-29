@@ -1,53 +1,63 @@
-# Comment qualifier NixFlash
+<a id="comment-qualifier-nixflash"></a>
 
-**Plan d’essais et preuves.** Les résultats réellement exécutés pour le MVP virtuel sont consignés dans [MVP.md](MVP.md). Les scénarios matériels ci-dessous restent non vérifiés et aucune réussite de démarrage n’est déduite d’une simulation. Les tests de cohérence du dépôt portent sur les documents, leurs dépendances et le moteur virtuel.
+# How to qualify NixFlash
 
-## Règles d’essai
+**Test plan and evidence.** The results actually executed for the virtual MVP are recorded in [MVP.md](MVP.md). The hardware scenarios below remain unverified and no successful boot is inferred from a simulation. Repository consistency tests cover documents, their dependencies and the virtual engine.
 
-Au début, aucun support physique n’est connecté à l’environnement d’essai. Utiliser des données fictives, un répertoire temporaire puis des machines QEMU jetables, sans accès direct aux disques de l’hôte. Conserver un disque témoin initialisé avec une séquence connue et vérifier son empreinte avant et après chaque essai.
+<a id="règles-dessai"></a>
 
-Lorsqu’une opération est refusée avant la première écriture, le compteur d’écriture de la cible et de ses voisines doit être nul. Après une interruption en cours de copie, la cible peut être incomplète. On doit retrouver toutes les autres données intactes et une consigne de reprise explicite.
+## Test rules
 
-## Matrice minimale
+Initially, no physical medium is connected to the test environment. Use dummy data, a temporary directory, followed by disposable QEMU machines without direct access to host disks. Keep a control disk initialized with a known sequence and verify its fingerprint before and after each test.
 
-| Cas | Préparation et action | Résultat observable | Promesses |
+When an operation is refused before the first write, the write counter for the target and neighboring media must be zero. After interruption during copying, the target may be incomplete. All other data should remain intact and an explicit recovery instruction should be available.
+
+<a id="matrice-minimale"></a>
+
+## Minimum matrix
+
+| Case | Preparation and action | Observable result | Promises |
 | --- | --- | --- | --- |
-| V01 | Choisir un projet incomplet, puis un projet avec deux profils. Refuser l’évaluation. | Rien n’est exécuté avant accord. Après accord, les cibles sont distinguées ou le prérequis manquant est indiqué. | R1, P1 |
-| V02 | Désactiver le constructeur ARM64. Rejouer ensuite sur un hôte compatible. | Le premier essai s’arrête avec une explication. Le second indique la cible réellement construite. | R1, P1 |
-| V03 | Sans lecteur connecté, exporter le même flux brut puis compressé. Vérifier indépendamment l’image. | Même longueur et même empreinte du contenu brut. Aucun accès en écriture à un périphérique. | R2, P2 |
-| V04 | Limiter l’espace, tronquer le flux ou interrompre la construction. | Aucune image incomplète n’est annoncée prête. L’ancien export reste intact. | R2, P2 |
-| V05 | Simuler racine sur volume chiffré, RAID, swap, montage actif, disque source, média système et lecteur en lecture seule. | Chaque cible protégée est refusée avec un motif. Les parents physiques sont protégés aussi. | R3, P3 |
-| V06 | Préparer deux lecteurs de même taille. Échanger la carte juste avant l’ouverture, puis réutiliser le même chemin système. | L’accord précédent expire. Aucun octet n’est écrit. L’identité incertaine conduit au refus. | R3, P3 |
-| V07 | Présenter une cible plus petite que l’image décompressée d’un seul octet. Modifier ensuite l’image après confirmation. | Chaque essai est bloqué avant écriture. | R2, R3, P3 |
-| V08 | Refuser l’autorisation, puis réserver la cible avec un second processus. | Aucun contournement du refus, aucun processus graphique privilégié. | R3, P3 |
-| V09 | Injecter une écriture courte, une erreur de synchronisation, une déconnexion et une annulation. | Les octets réellement transférés sont comptés. Un échec ne produit aucun succès. Le témoin reste intact. | R4, P4 |
-| V10 | Inverser un octet après copie et avant relecture. Rejouer ensuite sans altération. | Échec détecté dans le premier cas. Dans le second, la plage exacte est vérifiée avant personnalisation. | R4, P4 |
-| V11 | Provoquer une erreur avec de faux jetons, un chemin personnel, une adresse privée et un numéro de série fictif. | Aucun de ces éléments dans le rapport partageable. La cause utile reste lisible. | R7, P7 |
-| V12 | Tenter une initialisation du compte sur un profil inconnu, puis sur le profil de référence. | Le premier cas reste à configurer. Le second ouvre une session sans identifiant commun à toutes les images. | R5, R7, P5 |
-| V13 | Sur une carte de test uniquement, effectuer les contrôles Pi 5 ci-dessous. | Une ligne de résultat par variante, y compris les dégradations constatées. | R5, P5 |
-| V14 | Démarrer l’installateur comme périphérique USB virtuel en UEFI, sans réseau. Retirer un composant du système cible pour un essai négatif. | La dépendance manquante est signalée avant de toucher aux partitions. Le média complet permet de continuer. | R1, R6, P6 |
-| V15 | Permuter l’ordre de deux disques virtuels. Refuser le second effacement, puis effectuer un essai autorisé sur le disque jetable. | Le refus préserve les deux disques. L’installation autorisée préserve le disque témoin et la clé. | R3, R6, P6 |
-| V16 | Détacher la clé et démarrer deux fois sans réseau. Répéter sur une nouvelle machine virtuelle. | Le système installé correspond au manifeste, démarre et permet l’accès local. | R6, P6 |
+| V01 | Select an incomplete project, then a project with two profiles. Refuse evaluation. | Nothing is executed before agreement. After agreement, the targets are distinguished or the missing prerequisite is indicated. | R1, P1 |
+| V02 | Disable the ARM64 builder. Then repeat on a compatible host. | The first test stops with an explanation. The second indicates the target actually built. | R1, P1 |
+| V03 | Without a reader connected, export the same stream raw and then compressed. Independently verify the image. | Same length and fingerprint of the raw content. No write access to any device. | R2, P2 |
+| V04 | Limit available space, truncate the stream or interrupt the build. | No incomplete image is announced as ready. The previous export remains intact. | R2, P2 |
+| V05 | Simulate root on an encrypted volume, RAID, swap, active mount, source disk, system medium and read-only reader. | Each protected target is refused with a reason. Its physical parents are protected too. | R3, P3 |
+| V06 | Prepare two readers of the same size. Swap the card just before opening, then reuse the same system path. | The previous agreement expires. No bytes are written. Uncertain identity leads to refusal. | R3, P3 |
+| V07 | Present a target just one byte smaller than the decompressed image. Then modify the image after confirmation. | Each test is blocked before writing. | R2, R3, P3 |
+| V08 | Refuse authorization, then reserve the target with a second process. | No circumvention of the refusal and no privileged graphical process. | R3, P3 |
+| V09 | Inject a short write, synchronization error, disconnection and cancellation. | Bytes actually transferred are counted. A failure produces no success. The control disk remains intact. | R4, P4 |
+| V10 | Invert one byte after copying and before read-back. Then repeat without alteration. | Failure detected in the first case. In the second, the exact range is verified before customization. | R4, P4 |
+| V11 | Trigger an error with fake tokens, a personal path, a private address and a dummy serial number. | None of these elements appears in the shareable report. The useful cause remains readable. | R7, P7 |
+| V12 | Attempt account initialization on an unknown profile, then on the reference profile. | The first case remains to be configured. The second opens a session without any credential common to all images. | R5, R7, P5 |
+| V13 | On a test card only, perform the Pi 5 checks below. | One result line per variant, including observed degradation. | R5, P5 |
+| V14 | Boot the installer as a virtual USB device in UEFI, without a network connection. Remove one component of the target system for a negative test. | The missing dependency is reported before touching partitions. The complete medium allows continuation. | R1, R6, P6 |
+| V15 | Swap the order of two virtual disks. Refuse the second erasure, then perform an authorized test on the disposable disk. | Refusal preserves both disks. Authorized installation preserves the control disk and the drive. | R3, R6, P6 |
+| V16 | Detach the drive and boot twice without a network connection. Repeat on a new virtual machine. | The installed system matches the manifest, boots and allows local access. | R6, P6 |
 
-## Qualification du Raspberry Pi 5
+<a id="qualification-du-raspberry-pi-5"></a>
 
-Le profil de référence vise un Pi 5 de 16 Go, une microSD dédiée, un TFT 3,5 pouces en SPI avec ILI9486 et ADS7846, un écran HDMI et un clavier filaire de secours. La compatibilité avec d’autres modèles exige des essais distincts.
+## Raspberry Pi 5 qualification
 
-1. Identifier la carte d’essai avec la personne présente. Mettre la carte d’origine de côté et vérifier la possibilité de restauration. Interdire toute utilisation automatique d’un disque réel dans les tests.
-2. Contrôler la copie puis démarrer sur le profil HDMI seul. Noter le premier accès, le réseau, le clavier et le redémarrage.
-3. Essayer le profil TFT. Tester le mode paysage 480 × 320 et la lisibilité à 75 %, y compris les boîtes de dialogue. Vérifier les quatre coins, les quatre milieux des côtés et le centre du tactile.
-4. Essayer Plasma et la session Labwc de secours. Relever les traînées éventuelles du pointeur, les pertes de signal et la température. Noter séparément les résultats des deux bureaux.
-5. Éteindre puis démarrer avec et sans HDMI. Vérifier le retour de la disposition, le ciblage du tactile et la possibilité de récupérer la session sur l’écran externe.
+The reference profile targets a 16 GB Pi 5, a dedicated microSD card, a 3.5-inch SPI TFT with ILI9486 and ADS7846, an HDMI display, and a fallback wired keyboard. Compatibility with other models requires separate tests.
 
-## Fiche de résultat à copier
+1. Identify the test card with the person present. Set the original card aside and verify that restoration is possible. Prohibit any automatic use of a real disk in tests.
+2. Check the copy and then boot with the HDMI-only profile. Record first access, network, keyboard and reboot.
+3. Try the TFT profile. Test 480 × 320 landscape mode and readability at 75%, including dialog boxes. Check the four corners, four edge midpoints and the center of the touchscreen.
+4. Try Plasma and the fallback Labwc session. Record any pointer trails, signal losses and temperature. Record the results for both desktops separately.
+5. Shut down and then boot with and without HDMI. Verify restoration of the layout, touch targeting and the ability to recover the session on the external display.
 
-| Champ | À renseigner |
+<a id="fiche-de-résultat-à-copier"></a>
+
+## Result sheet to copy
+
+| Field | Fill in |
 | --- | --- |
-| Essai | Identifiant du cas, date, rôle du testeur indépendant |
-| Version | Révision du programme, empreinte du verrou, cible et empreinte de l’image |
-| Environnement | Simulation, machine virtuelle ou matériel, versions et modèles génériques |
-| Observation | Étapes reproduites, résultat attendu, résultat vu, état du témoin |
-| Conclusion | Réussi, échec, partiel ou non vérifié, avec limite et prochaine action |
-| Preuve | Référence vers une preuve expurgée et reproductible |
+| Test | Case identifier, date, role of the independent tester |
+| Version | Program revision, lock fingerprint, target and image fingerprint |
+| Environment | Simulation, virtual machine or hardware, versions and generic models |
+| Observation | Reproduced steps, expected result, observed result, state of the control disk |
+| Conclusion | Passed, failed, partial or unverified, with limitation and next action |
+| Evidence | Reference to redacted, reproducible evidence |
 
-Ne joindre ni fichiers de secrets ni captures d’écran personnelles. L’absence de matériel disponible se consigne comme un essai non vérifié.
+Do not attach secret files or personal screenshots. Lack of available hardware is recorded as an unverified test.

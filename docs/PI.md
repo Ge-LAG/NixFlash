@@ -1,10 +1,14 @@
-# Du clone Git à une microSD Raspberry Pi 5
+<a id="du-clone-git-à-une-microsd-raspberry-pi-5"></a>
 
-## 1. Déclarer les images dans le projet système
+# From a Git clone to a Raspberry Pi 5 microSD card
 
-NixFlash travaille sur un clone Git local de confiance. Les identifiants GitHub restent dans les outils Git habituels. Le flake définit les modules, le noyau, le bureau et la configuration matérielle. NixFlash ne tente pas de déduire une cible d’écriture à partir des noms de fichiers Nix.
+<a id="1-déclarer-les-images-dans-le-projet-système"></a>
 
-Ajouter à la racine du projet, à côté de `flake.nix` et `flake.lock`, un fichier `nixflash.toml` versionné. Exemple pour un flake qui expose son image sous `packages.aarch64-linux.sd`.
+## 1. Declare the images in the system project
+
+NixFlash works on a trusted local Git clone. GitHub credentials stay in the usual Git tools. The flake defines the modules, kernel, desktop and hardware configuration. NixFlash does not attempt to infer a write target from Nix filenames.
+
+At the project root, next to `flake.nix` and `flake.lock`, add a versioned `nixflash.toml` file. Example for a flake exposing its image under `packages.aarch64-linux.sd`.
 
 ```toml
 schema_version = 1
@@ -19,13 +23,15 @@ encoding = "zstd"
 target_attribute = "packages.aarch64-linux.sd"
 ```
 
-Pour une seconde image, ajouter un bloc `[[profiles]]` avec un identifiant unique et la cible correspondante. Une cible de type `nixosConfigurations.pi5.config.system.build.sdImage` convient aussi. Un fichier `configuration.nix` isolé doit d’abord être intégré à un flake qui produit l’image complète. Les liens symboliques et sous-modules Git ne sont pas pris en charge dans l’instantané. Versionner tous les modules nécessaires. Garder les secrets hors du dépôt et du store Nix.
+For a second image, add a `[[profiles]]` block with a unique identifier and the corresponding target. A target such as `nixosConfigurations.pi5.config.system.build.sdImage` is suitable too. An isolated `configuration.nix` file must first be incorporated in a flake that produces the complete image. Symbolic links and Git submodules are not supported in the snapshot. Version all necessary modules. Keep secrets outside the repository and Nix store.
 
-La sortie doit être un fichier régulier ou un répertoire avec une image unique dans `sd-image/`. Déclarer `raw` pour `.img` ou `zstd` pour `.img.zst`. Le fichier exporté est toujours un `.img` brut. L’empreinte porte sur les octets décompressés.
+The output must be a regular file or a directory with a single image in `sd-image/`. Declare `raw` for `.img` or `zstd` for `.img.zst`. The exported file is always a raw `.img`. The fingerprint covers the decompressed bytes.
 
-## 2. Mettre à jour et inspecter
+<a id="2-mettre-à-jour-et-inspecter"></a>
 
-Les exemples supposent deux clones de confiance dans `~/DEV`. Remplacer `mon-pi` par le nom du projet. Sur NixOS, Git et Nix doivent être accessibles dans le profil système. Le lanceur récupère les outils Rust dans le registre nixpkgs de l’hôte. L’image cible conserve ses propres entrées verrouillées.
+## 2. Update and inspect
+
+The examples assume two trusted clones in `~/DEV`. Replace `mon-pi` with the project name. On NixOS, Git and Nix must be accessible in the system profile. The launcher retrieves Rust tools from the host's nixpkgs registry. The target image retains its own locked inputs.
 
 ```bash
 (
@@ -43,41 +49,45 @@ Les exemples supposent deux clones de confiance dans `~/DEV`. Remplacer `mon-pi`
 )
 ```
 
-Comparer la révision aux changements attendus. L’inspection lit les déclarations, sans exécuter le flake sélectionné. Une mise à jour après l’inspection demande un nouveau consentement. Les fichiers ignorés, les modifications locales et les métadonnées Git ne sont pas importés dans le store. La copie de construction est une source Nix de type `path`. Un flake qui exige `self.rev` doit prévoir une valeur de repli.
+Compare the revision with the expected changes. Inspection reads the declarations without executing the selected flake. An update after inspection requires new consent. Ignored files, local changes and Git metadata are not imported into the store. The build copy is a Nix source of type `path`. A flake that requires `self.rev` must provide a fallback value.
 
-## 3. Construire depuis l’interface ou Konsole
+<a id="3-construire-depuis-linterface-ou-konsole"></a>
 
-Utiliser un hôte ARM64, un constructeur ARM64 configuré ou une émulation fonctionnelle. Vérifier l’espace libre pour le store et l’image décompressée. Les dernières étapes de compilation et de compression peuvent durer longtemps. Ne pas lancer deux constructions pour le même besoin.
+## 3. Build from the interface or Konsole
 
-**Interface native sur NixOS**. Dans le clone de NixFlash, démarrer la fenêtre en utilisateur ordinaire avec les ressources intégrées.
+Use an ARM64 host, a configured ARM64 builder or working emulation. Check free space for the store and decompressed image. The final compilation and compression stages may take a long time. Do not start two builds for the same need.
+
+**Native interface on NixOS**. In the NixFlash clone, open the window as an ordinary user with the embedded resources.
 
 ```bash
 bash scripts/desktop.sh
 ```
 
-Saisir le chemin absolu du clone système, inspecter, contrôler la révision, accepter et choisir le profil. Lancer la construction. Le chemin de l’image, sa taille et son empreinte apparaissent à l’export. Le bouton « Ouvrir Raspberry Pi Imager » prépare le catalogue uniquement pour les images SD ARM64 construites par Nix. Le mode de démonstration du navigateur utilise des données fictives.
+Enter the absolute path of the system clone, inspect, check the revision, accept and choose the profile. Start the build. The image path, size and fingerprint appear upon export. The “Open Raspberry Pi Imager” (Ouvrir Raspberry Pi Imager) button prepares the catalogue only for ARM64 SD images built by Nix. The browser demonstration mode uses dummy data.
 
-**Konsole sur NixOS**. Pour faire tout le parcours avec le même moteur Rust et ouvrir Imager en fin de construction, utiliser cette commande dans le clone de NixFlash.
+**Konsole on NixOS**. To perform the entire workflow using the same Rust engine and open Imager at the end of the build, use this command in the NixFlash clone.
 
 ```bash
 bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --imager
 ```
 
-Saisir les douze caractères demandés de la révision pour autoriser la construction. Seul un dépôt lu et approuvé doit être évalué. Saisir `IMAGER` après l’export pour proposer l’image vérifiée. Le lanceur crée un dossier privé `nixflash-…` dans le dossier personnel. Pour une destination différente, ajouter `--output` avec un dossier absolu existant hors du clone cible. Sans `--imager`, la commande s’arrête après la relecture. Le dossier exporté est conservé même si l’ouverture d’Imager échoue.
+Enter the requested twelve characters of the revision to authorize the build. Only a read and approved repository should be evaluated. Enter `IMAGER` after export to offer the verified image. The launcher creates a private `nixflash-…` directory in the home folder. For a different destination, add `--output` with an existing absolute directory outside the target clone. Without `--imager`, the command stops after read-back. The exported directory is retained even if opening Imager fails.
 
-Pour une longue construction, le [suivi en direct](SUIVI.md) apparaît automatiquement en terminal interactif. Les cases « Mode éco temporaire » et « Me prévenir à la fin » correspondent aux options `--eco` et `--notify`. Elles concernent uniquement cette opération sur l’ordinateur hôte. En cas de refus du mode Éco, consulter le profil actif avant de relancer.
+For a long build, [live monitoring](SUIVI.md) appears automatically in an interactive terminal. The “Temporary Eco mode” (Mode éco temporaire) and “Notify me when finished” (Me prévenir à la fin) checkboxes correspond to the `--eco` and `--notify` options. They concern only this operation on the host computer. If Eco mode is refused, check the active profile before restarting.
 
 <a id="reconstruction"></a>
 
-### Refaire une image en conservant les paquets déjà construits
+<a id="refaire-une-image-en-conservant-les-paquets-déjà-construits"></a>
 
-**Image déjà construite ?** Avant de lancer une autre construction, ouvrir **Caches du projet → Systèmes → Manifeste d’un export**. Le [guide des caches](CACHES.md) permet de retrouver et protéger le système d’une ancienne révision, y compris si le clone a évolué.
+### Rebuild an image while keeping already built packages
 
-Sur la même machine, conserver le magasin Nix et, sauf mise à jour voulue des dépendances, le même `flake.lock`. Nix réutilise automatiquement les sorties compatibles du magasin, y compris celles d’une construction antérieure classique. La CLI ajoute deux options pour les profils dont le nom correspond à une entrée `nixosConfigurations` du flake. Ainsi, `pi5` doit exposer `nixosConfigurations.pi5.config.system.build.toplevel`. L’identifiant doit être sans point. La configuration doit être celle qu’utilise réellement l’image. Pour un projet sans cette convention, utiliser la construction ordinaire.
+**Image already built?** Before starting another build, open **Project caches → Systems → Export manifest** (Caches du projet → Systèmes → Manifeste d’un export). The [cache guide](CACHES.md) explains how to retrieve and protect the system of an older revision, even if the clone has evolved.
 
-**Dans la fenêtre locale**, après accord sur la révision et sélection du profil, cocher « Conserver le système pour les prochaines images ». Vérifier le nom de la configuration NixOS affichée puis choisir « Construire et exporter ». La case est décochée par défaut. Elle apparaît uniquement pour les profils SD ARM64 nommés `pi5` ou `pi5-…`, sans point, dont la cible est un paquet `packages.aarch64-linux.*` ou l’image SD de la configuration du même nom. Le flake doit exposer le système correspondant. La disponibilité réelle de cette cible est vérifiée à la construction. Le chemin du lien est indiqué à côté des fichiers exportés, uniquement sur le poste. Changer de profil ou de projet réinitialise ce choix. Le mode de démonstration n’offre aucune conservation.
+On the same machine, keep the Nix store and, unless a dependency update is intended, the same `flake.lock`. Nix automatically reuses compatible outputs from the store, including ones from an earlier conventional build. The CLI adds two options for profiles whose name matches an entry in the flake's `nixosConfigurations`. Thus, `pi5` must expose `nixosConfigurations.pi5.config.system.build.toplevel`. The identifier must not contain a dot. The configuration must be the one actually used by the image. For a project without this convention, use the ordinary build.
 
-**Dans la CLI**, lancer séparément les deux commandes depuis le clone de NixFlash, avec un dossier de destination existant, local et hors du clone cible. La prévision est disponible dans la CLI.
+**In the local window**, after approval of the revision and profile selection, select “Keep the system for subsequent images” (Conserver le système pour les prochaines images). Check the displayed NixOS configuration name, then choose “Build and export” (Construire et exporter). The checkbox is unchecked by default. It appears only for ARM64 SD profiles named `pi5` or `pi5-…`, without dots, whose target is a `packages.aarch64-linux.*` package or the SD image of the configuration with the same name. The flake must expose the corresponding system. Actual availability of this target is checked at build time. The link path is indicated next to the exported files, only on the workstation. Changing profile or project resets this choice. Demonstration mode offers no retention.
+
+**In the CLI**, run the two commands separately from the NixFlash clone, with an existing local destination directory outside the target clone. Planning is available in the CLI.
 
 ```bash
 projet="$HOME/DEV/mon-pi"
@@ -86,26 +96,28 @@ bash scripts/pi.sh "$projet" --profile pi5 --output "$sortie" --plan
 bash scripts/pi.sh "$projet" --profile pi5 --output "$sortie" --incremental --notify
 ```
 
-1. **Prévision.** Après confirmation de la révision, `--plan` demande à `nix build --dry-run --no-link` les deux cibles, système et image. Nix peut récupérer les entrées du flake et consulter les caches. Les imports qui exigeraient de construire une dérivation pendant l’évaluation sont désactivés. Le plan ne lance ni export, ni Imager, ni création de lien permanent. Les compteurs de constructions et de téléchargements dépendent du format de Nix et de la partie du journal disponible. Une valeur inconnue apparaît comme `?` ou `null`. La présence locale des deux chemins attendus ne mesure ni les paquets réutilisés, ni le temps gagné, ni l’intégrité du contenu. Même avec 0/2, la plupart des dépendances peuvent être présentes.
-2. **Construction.** Après une nouvelle confirmation, `--incremental` demande d’abord le système du profil, puis son image depuis la même copie Git. Le suivi recommence pour chaque commande Nix. Le mode Éco facultatif couvre les deux phases. Les dépendances absentes peuvent être téléchargées ou reconstruites. L’assemblage, la compression, l’export et la relecture d’une nouvelle image peuvent encore prendre du temps. Le fichier `.img` et le manifeste précédents restent intacts dans leur propre dossier.
-3. **Conservation.** Le nouvel export privé contient aussi `gc-pi5/system`, un lien de résultat créé par Nix vers le système et ses dépendances. Conserver ce lien à son emplacement initial permet de les protéger du nettoyage automatique. L’image compressée, les outils de compilation et les autres intermédiaires ne sont pas tous protégés. Le lien vise le magasin de cette machine et ne doit pas accompagner l’image partagée.
-4. **Espace.** Chaque export incrémental conservé protège sa version. Les paquets communs sont partagés dans le magasin. Après validation du nouvel export, on peut retirer uniquement le lien `gc-pi5/system` d’un ancien export identifié pour lever cette protection. Les fichiers `.img` et `.json` restent utilisables. Ne jamais effacer manuellement des fichiers du magasin. Prévoir la place pour la nouvelle image brute en plus de l’ancienne.
+1. **Planning.** After confirming the revision, `--plan` requests both targets, system and image, with `nix build --dry-run --no-link`. Nix can retrieve flake inputs and consult caches. Imports that would require building a derivation during evaluation are disabled. The plan launches neither export, nor Imager, nor creation of a permanent link. Build and download counters depend on the Nix format and available portion of the log. An unknown value appears as `?` or `null`. Local presence of the two expected paths measures neither package reuse, time saved, nor content integrity. Even with 0/2, most dependencies may be present.
+2. **Build.** After a new confirmation, `--incremental` first requests the profile's system, then its image from the same Git copy. Monitoring starts again for each Nix command. Optional Eco mode covers both phases. Missing dependencies may be downloaded or rebuilt. Assembling, compressing, exporting and reading back a new image can still take time. The previous `.img` file and manifest remain intact in their own directory.
+3. **Retention.** The new private export also contains `gc-pi5/system`, a result link created by Nix to the system and its dependencies. Keeping this link in its original location protects them from automatic garbage collection. The compressed image, compilation tools and other intermediates are not all protected. The link points to this machine's store and must not accompany the shared image.
+4. **Space.** Each retained incremental export protects its version. Common packages are shared in the store. After validating the new export, only the `gc-pi5/system` link of an identified older export may be removed to lift that protection. The `.img` and `.json` files remain usable. Never manually erase files from the store. Allow space for the new raw image in addition to the old one.
 
-Une ancienne image brute isolée ne reconstitue pas le cache du constructeur. Aucune image existante n’est montée ou modifiée. Si le nettoyage a déjà eu lieu, le plan aide à estimer ce qui manque. Éviter un nettoyage entre les deux commandes. Un projet ou un verrou modifié exige une nouvelle inspection.
+An isolated older raw image does not reconstruct the builder's cache. No existing image is mounted or modified. If garbage collection has already happened, the plan helps estimate what is missing. Avoid garbage collection between the two commands. A changed project or lock requires fresh inspection.
 
-Références Nix pour [la construction et les liens de résultat](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-build.html) et [les racines du ramasse-miettes](https://nix.dev/manual/nix/stable/package-management/garbage-collector-roots.html).
+Nix references for [building and result links](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-build.html) and [garbage collector roots](https://nix.dev/manual/nix/stable/package-management/garbage-collector-roots.html).
 
-## 4. Écrire et vérifier la carte
+<a id="4-écrire-et-vérifier-la-carte"></a>
 
-Confirmer d’abord qu’une sauvegarde indépendante est lisible. Débrancher les supports de sauvegarde. Identifier la microSD en comparant l’inventaire avant et après connexion. En cas d’ambiguïté, interrompre l’opération.
+## 4. Write and verify the card
+
+First confirm that an independent backup is readable. Disconnect backup media. Identify the microSD card by comparing inventory before and after connecting it. If there is ambiguity, stop the operation.
 
 ```bash
 lsblk -b -o NAME,MODEL,SIZE,TYPE,TRAN,FSTYPE,LABEL,MOUNTPOINTS
 ```
 
-1. Dans Imager, sélectionner le Pi 5 puis l’entrée NixFlash correspondant au profil et aux douze premiers caractères de l’empreinte. Si le catalogue n’apparaît pas, utiliser « Utiliser une image personnalisée » avec le fichier `.img` affiché. Une relecture manuelle est possible avec `target/release/nixflash verify CHEMIN.img CHEMIN.json`.
-2. Contrôler le modèle et la capacité du support. La confirmation dans Imager efface la totalité du support choisi. Désactiver la personnalisation Raspberry Pi OS.
-3. Attendre la fin de la vérification d’Imager. NixFlash n’en déduit aucun résultat. La fermeture d’Imager ne garantit pas une copie réussie.
-4. Suivre la procédure de provisionnement du projet, notamment si un compte doit être préparé hors ligne. Tester ensuite le démarrage physique, l’accès à la session et les périphériques.
+1. In Imager, select the Pi 5 and then the NixFlash entry matching the profile and the first twelve characters of the fingerprint. If the catalogue does not appear, use “Use custom image” (Utiliser une image personnalisée) with the displayed `.img` file. Manual read-back is possible with `target/release/nixflash verify CHEMIN.img CHEMIN.json`.
+2. Check the medium's model and capacity. Confirming in Imager erases the entire selected medium. Disable Raspberry Pi OS customization.
+3. Wait until Imager's verification ends. NixFlash infers no outcome from it. Closing Imager does not guarantee a successful copy.
+4. Follow the project's provisioning procedure, especially if an account must be prepared offline. Then test physical boot, session access and peripherals.
 
-Le catalogue local repose sur le traitement de [--repo par Raspberry Pi Imager 2.0.12](https://github.com/raspberrypi/rpi-imager/blob/v2.0.12/src/main.cpp). Le transfert vers l’interface graphique ne sélectionne aucun périphérique et ne contient aucun argument d’écriture.
+The local catalogue relies on [--repo handling in Raspberry Pi Imager 2.0.12](https://github.com/raspberrypi/rpi-imager/blob/v2.0.12/src/main.cpp). Handoff to the graphical interface selects no device and contains no write argument.

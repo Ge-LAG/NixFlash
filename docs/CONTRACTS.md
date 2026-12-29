@@ -1,19 +1,27 @@
-# Contrats du MVP
+<a id="contrats-du-mvp"></a>
 
-Les types Rust partagés dans `nixflash-core` et `nixflash-device` et leurs équivalents TypeScript dans `ui/contracts.ts` forment la frontière entre les phases. Les chemins racine et les journaux bruts ne sont jamais sérialisés dans un rapport partageable.
+# MVP contracts
 
-## Responsabilités
+The shared Rust types in `nixflash-core` and `nixflash-device` and their TypeScript equivalents in `ui/contracts.ts` form the boundary between phases. Root paths and raw logs are never serialized in a shareable report.
 
-- `crates/core` : inspection sans évaluation, consentement, profils déclarés, construction Nix ou synthétique, export atomique, manifeste SHA-256 et diagnostic par liste de champs admis.
-- `crates/device` : inventaire en lecture seule, protections, plan lié à l’image et à l’identité, confirmation révocable, copie bornée sur fichier régulier, synchronisation et relecture.
-- `crates/installer` : bundle hors ligne, seconde confirmation, exclusion de la clé et des témoins, installation virtuelle et récupération après interruption.
-- `crates/cli` et `src-tauri` : adaptateurs sans logique de sécurité propre ; ils appellent les mêmes moteurs.
-- `ui` : parcours français/anglais, accessibilité clavier, alertes explicites et service d’interface remplaçable par un adaptateur de démonstration.
+<a id="responsabilités"></a>
 
-## Interdits
+## Responsibilities
 
-Aucun chemin de périphérique bloc n’est accepté par les fonctions virtuelles. Les liens symboliques, fichiers non réguliers, cibles montées ou identités changeantes sont refusés. Aucune commande ne passe par un interpréteur de commandes et aucun secret n’est transmis dans l’environnement Nix.
+- `crates/core`: inspection without evaluation, consent, declared profiles, Nix or synthetic build, atomic export, SHA-256 manifest and diagnostic based on an allowlist of fields.
+- `crates/device`: read-only inventory, protections, plan bound to the image and identity, revocable confirmation, bounded copy to a regular file, synchronization and read-back.
+- `crates/installer`: offline bundle, second confirmation, exclusion of the drive and control disks, virtual installation and recovery after interruption.
+- `crates/cli` and `src-tauri`: adapters with no security logic of their own; they call the same engines.
+- `ui`: French/English workflow, keyboard accessibility, explicit alerts and an interface service replaceable by a demonstration adapter.
 
-## Preuves
+<a id="interdits"></a>
 
-Chaque affirmation distingue image synthétique ou construite, copie simulée ou réelle, relecture et démarrage observé. Une fonctionnalité non exécutable dans le sandbox est documentée comme non vérifiée.
+## Prohibitions
+
+No block device path is accepted by the virtual functions. Symbolic links, non-regular files, mounted targets and changing identities are refused. No command passes through a shell and no secret is passed in the Nix environment.
+
+<a id="preuves"></a>
+
+## Evidence
+
+Each claim distinguishes synthetic or built image, simulated or real copy, read-back and observed boot. A feature that cannot be executed in the sandbox is documented as unverified.

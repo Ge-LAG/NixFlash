@@ -1,106 +1,142 @@
-# Vision de NixFlash
+<a id="vision-de-nixflash"></a>
 
-**Fondations validées par le responsable produit le 25 décembre 2026.** Les fonctions restent des objectifs tant que leurs preuves ne sont pas publiées.
+# NixFlash vision
+
+**Foundations approved by the product owner on December 25, 2026.** Features remain objectives until their evidence has been published.
 
 <!-- FONDATIONS:DEBUT -->
-## Partie A · Fondations
+<a id="partie-a--fondations"></a>
 
-### La promesse
+## Part A · Foundations
 
-Je choisis ma configuration NixOS et la machine à laquelle elle est destinée. NixFlash m'aide à préparer soit un support qui fera directement tourner mon système, soit une clé qui l'installera sur un autre disque. Je peux aussi repartir avec l'image seule.
+<a id="la-promesse"></a>
 
-### Pour qui
+### The promise
 
-- La personne qui équipe un Raspberry Pi depuis son ordinateur veut retrouver son bureau et ses réglages dès le premier démarrage. Elle renonce si elle doit deviner quels pilotes ou fichiers lui manquent.
-- La personne qui réinstalle un PC veut préparer la clé chez elle puis pouvoir travailler sur place sans connexion. Elle renonce si elle risque de perdre le contenu du mauvais disque.
-- La personne qui maintient plusieurs configurations veut savoir quelle révision a produit chaque support et pouvoir refaire une image sans reprendre de réglages de mémoire.
+I choose my NixOS configuration and the machine it is intended for. NixFlash helps me prepare either a medium that will run my system directly or a drive that will install it onto another disk. I can also leave with just the image.
 
-### Ce qui n'est pas négociable
+<a id="pour-qui"></a>
 
-Le logiciel explique ce qu'il s'apprête à lire, à exécuter et à effacer. En cas de doute sur la destination, il bloque l'écriture. Une autorisation de construire une image n'autorise aucun effacement. Aucun secret personnel ne doit apparaître dans les fichiers partagés, les rapports ou les images génériques.
+### Who it is for
 
-### Ce que le produit ne sera jamais
+- Someone setting up a Raspberry Pi from their computer wants to find their desktop and settings at first boot. They give up if they have to guess which drivers or files are missing.
+- Someone reinstalling a PC wants to prepare the drive at home and then be able to work on-site without a connection. They give up if they might lose the contents of the wrong disk.
+- Someone maintaining several configurations wants to know which revision produced each medium and be able to recreate an image without having to reconstruct settings from memory.
 
-Un outil qui efface en arrière-plan, qui transforme silencieusement une configuration conçue pour un autre matériel ou qui promet qu'un ordinateur démarrera sur la seule foi d'une copie réussie.
+<a id="ce-qui-nest-pas-négociable"></a>
 
-### Comment saura-t-on que c'est réussi
+### What is non-negotiable
 
-R1. Avant la construction, je peux nommer la machine, la version choisie et le type de support obtenu. Si une information manque, je connais la prochaine action utile.
+The software explains what it is about to read, execute and erase. If there is any doubt about the destination, it blocks writing. Permission to build an image does not authorize any erasure. No personal secret should appear in shared files, reports or generic images.
 
-R2. Je peux exporter une image vérifiable sans connecter de support amovible. Je retrouve sa taille, son empreinte et la révision utilisée.
+<a id="ce-que-le-produit-ne-sera-jamais"></a>
 
-R3. Si je retire une carte, branche un autre support ou sélectionne un disque en cours d'utilisation, l'écriture ne commence pas ou s'arrête. Le logiciel me demande une nouvelle sélection.
+### What the product will never be
 
-R4. Une image différente à la relecture ou une opération interrompue donne un échec explicite. Je sais si je dois reprendre depuis le début.
+A tool that erases in the background, silently transforms a configuration designed for different hardware, or promises that a computer will boot merely on the strength of a successful copy.
 
-R5. Avec le profil de référence, je peux ouvrir ma session sur le Raspberry Pi, utiliser le bureau prévu et retrouver mes réglages après redémarrage.
+<a id="comment-saura-t-on-que-cest-réussi"></a>
 
-R6. Depuis une clé préparée à l'avance, je peux installer le système choisi sans réseau puis démarrer sans la clé. Le deuxième disque garde son contenu intact.
+### How we will know it has succeeded
 
-R7. Je peux transmettre le rapport de diagnostic expurgé sans exposer mes identifiants, le chemin de mon dossier personnel ou l'adresse d'un dépôt privé.
+R1. Before building, I can name the machine, the selected version and the type of medium I will obtain. If any information is missing, I know the next useful action.
 
-### Comment arbitrer
+R2. I can export a verifiable image without connecting removable media. I can find its size, fingerprint and the revision used.
 
-Protéger les données passe avant la rapidité. Établir le résultat réellement observé passe avant l'affichage d'une réussite. Une fonction limitée à un matériel testé est préférable à une compatibilité plus large supposée.
+R3. If I remove a card, connect another medium or select a disk in use, writing either does not begin or stops. The software asks me to make a new selection.
 
-### Décisions déjà prises
+R4. An image that differs on read-back or an interrupted operation produces an explicit failure. I know whether I need to start again from the beginning.
 
-Les trois orientations suivantes reprennent la demande initiale. Elles restent soumises à la validation de cette partie.
+R5. With the reference profile, I can sign in to the Raspberry Pi, use the intended desktop, and find my settings again after rebooting.
 
-- D1. Pour le Raspberry Pi, préparer une carte qui contient directement le système final afin d'éviter une deuxième installation sur le petit écran.
-- D2. Pour un PC à équiper, distinguer la clé qui démarre l'installateur du disque qui recevra le système. La destination finale ne sera choisie que sur ce PC.
-- D3. Partir de la configuration complète fournie par la personne pour conserver ses choix et éviter une nouvelle saisie.
+R6. From a drive prepared in advance, I can install the chosen system without a network connection and then boot without the drive. The second disk retains its contents intact.
 
-### Ce que le PO garde pour lui
+R7. I can share the redacted diagnostic report without exposing my credentials, home directory path, or the address of a private repository.
 
-Le responsable produit tranche les changements de promesse, les engagements financiers, le choix de licence et les publications de versions. Seule la personne présente devant la machine peut confirmer l'effacement du support qu'elle a identifié.
+<a id="comment-arbitrer"></a>
 
-### Ce que seul un humain peut juger
+### How to make tradeoffs
 
-La lisibilité des avertissements, la reconnaissance de deux lecteurs semblables et le confort réel du bureau sur le petit écran exigent des essais humains. Une simulation ne valide pas le tactile du Raspberry Pi.
+Protecting data takes precedence over speed. Establishing the actual observed result takes precedence over displaying a success. A feature limited to tested hardware is preferable to broader assumed compatibility.
+
+<a id="décisions-déjà-prises"></a>
+
+### Decisions already made
+
+The following three directions reflect the initial request. They remain subject to approval of this section.
+
+- D1. For the Raspberry Pi, prepare a card containing the final system directly, to avoid a second installation on the small screen.
+- D2. For a PC being set up, distinguish the drive that boots the installer from the disk that will receive the system. The final destination will only be selected on that PC.
+- D3. Start with the complete configuration provided by the person, to preserve their choices and avoid entering them again.
+
+<a id="ce-que-le-po-garde-pour-lui"></a>
+
+### What the PO retains responsibility for
+
+The product owner decides changes to the promise, financial commitments, choice of license and publication of releases. Only the person present at the machine can confirm erasure of the medium they have identified.
+
+<a id="ce-que-seul-un-humain-peut-juger"></a>
+
+### What only a human can judge
+
+The readability of warnings, recognition of two similar readers and actual desktop comfort on the small screen require human tests. A simulation does not validate the Raspberry Pi touchscreen.
 
 <!-- FONDATIONS:FIN -->
 
-## Partie B · Vision vivante
+<a id="partie-b--vision-vivante"></a>
 
-### Les parcours attendus
+## Part B · Living vision
 
-P1. Je choisis un projet local et vois deux machines possibles. Je reconnais le profil voulu et son architecture. Si mon ordinateur ne sait pas le construire, je lis ce qui manque avant de choisir une carte.
+<a id="les-parcours-attendus"></a>
 
-P2. Je construis une image sans lecteur de cartes. Je suis les étapes, je peux arrêter le calcul et je récupère un fichier complet accompagné de sa fiche. Un fichier incomplet reste signalé comme tel.
+### Expected workflows
 
-P3. Je choisis ma microSD parmi deux supports de même capacité. Le récapitulatif nomme la cible et rappelle la perte de son contenu. Si j'échange les cartes juste avant de confirmer, la sélection expire.
+P1. I select a local project and see two possible machines. I recognize the desired profile and its architecture. If my computer cannot build it, I read what is missing before selecting a card.
 
-P4. La copie se termine, puis la relecture commence. Une différence, une déconnexion ou une annulation laisse une instruction de récupération claire. Je peux conserver l'image pour recommencer.
+P2. I build an image without a card reader. I follow the stages, can stop the computation, and retrieve a complete file with its data sheet. An incomplete file remains marked as such.
 
-P5. Sur le Pi, j'ouvre ma session et je contrôle l'écran tactile. Si le bureau principal échoue, je peux sélectionner le bureau de secours. Je refais le test après un démarrage sans écran externe.
+P3. I select my microSD card from two media with the same capacity. The summary names the target and reminds me that its contents will be lost. If I swap the cards just before confirming, the selection expires.
 
-P6. Je démarre le PC sur la clé sans connexion Internet, je retrouve le profil prévu et je sélectionne le disque d'installation. Je dois confirmer ce second effacement. Je retire la clé et vérifie que le PC redémarre seul.
+P4. The copy finishes, then read-back begins. A difference, disconnection or cancellation leaves a clear recovery instruction. I can keep the image to try again.
 
-P7. Si la construction échoue, je consulte le détail local puis je prévisualise un rapport partageable. Les données privées restent sur ma machine et aucun envoi n'est automatique.
+P5. On the Pi, I sign in and check the touchscreen. If the primary desktop fails, I can select the fallback desktop. I repeat the test after booting without an external display.
 
-### Les grandes fonctions
+P6. I boot the PC from the drive without an Internet connection, find the intended profile and select the installation disk. I must confirm this second erasure. I remove the drive and check that the PC reboots on its own.
 
-Choisir une configuration de confiance, vérifier les prérequis, construire et conserver une image, identifier le support, écrire puis relire, préparer le premier accès et guider les essais. L'installation sur disque se déroule dans une étape distincte sur la machine cible.
+P7. If the build fails, I consult the local details and then preview a shareable report. Private data stays on my machine and nothing is sent automatically.
 
-### L'expérience et le ton
+<a id="les-grandes-fonctions"></a>
 
-Le français est proposé en premier, avec une version anglaise. Les écrans différencient toujours la source, la machine de destination et le support à effacer. Chaque erreur nomme l'étape, ce qui a changé et ce qui peut être repris. La couleur ne porte jamais seule une alerte.
+### Major functions
 
-### Hypothèses de l'agent PO
+Select a trusted configuration, check prerequisites, build and keep an image, identify the medium, write and then read back, prepare first access and guide testing. Installation onto a disk happens in a separate stage on the target machine.
 
-Hypothèse 1. Commencer sur un poste Linux, avec un projet local dont les versions sont fixées. Cette limite permet de tester le parcours de bout en bout avant d'ajouter la connexion à des hébergeurs.
+<a id="lexpérience-et-le-ton"></a>
 
-Hypothèse 2. Commencer par une image pour Raspberry Pi 5 et une clé pour PC 64 bits récent. Chacun aura son propre protocole de validation.
+### Experience and tone
 
-Hypothèse 3. Proposer d'abord une interface de bureau qui fonctionne avec un clavier ordinaire, puis évaluer la conduite depuis un petit écran tactile.
+French is offered first, with an English version. The screens always distinguish the source, the destination machine and the medium to be erased. Each error names the stage, what has changed and what can be resumed. Color is never the sole carrier of an alert.
 
-### Pistes retenues pour la suite
+<a id="hypothèses-de-lagent-po"></a>
 
-Évaluer l'import de dépôts distants, l'utilisation depuis Windows, les installations chiffrées et le déploiement à distance après les validations locales.
+### Product owner agent hypotheses
 
-## Journal des évolutions
+Hypothesis 1. Start on a Linux workstation, with a local project whose versions are pinned. This limit allows the workflow to be tested end to end before adding connections to hosting services.
+
+Hypothesis 2. Start with a Raspberry Pi 5 image and a drive for a recent 64-bit PC. Each will have its own validation protocol.
+
+Hypothesis 3. First offer a desktop interface that works with an ordinary keyboard, then assess use from a small touchscreen.
+
+<a id="pistes-retenues-pour-la-suite"></a>
+
+### Directions retained for later
+
+Evaluate remote repository import, Windows usage, encrypted installations and remote deployment after local validation.
+
+<a id="journal-des-évolutions"></a>
+
+## Change log
 
 <!-- JOURNAL -->
 
-- 2026-12-25 · Partie A et décisions D1–D3 validées. MVP M1–M4 virtuel, images synthétiques acceptées pour les preuves initiales, stack Rust/Tauri 2/React confirmée. Aucun essai sur support physique autorisé.
+- 2026-12-25 · Part A and decisions D1–D3 approved. Virtual M1–M4 MVP, synthetic images accepted for initial evidence, Rust/Tauri 2/React stack confirmed. No test on physical media authorized.

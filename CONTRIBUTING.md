@@ -1,10 +1,14 @@
-# Contribuer à NixFlash
+<a id="contribuer-à-nixflash"></a>
 
-## Depuis un clone public
+# Contributing to NixFlash
 
-Lire la [vision proposée](Vision.md), le [plan](ROADMAP.md) puis les [travaux détaillés](docs/TRAVAUX.md). Proposer une modification limitée à un résultat observable et expliquer comment la reproduire. En matière de stockage, utiliser des supports fictifs et documenter aussi le cas où l'opération doit être refusée.
+<a id="depuis-un-clone-public"></a>
 
-Avec Python 3.10+ et Git 2.38+ dans un terminal ouvert à la racine du dépôt, exécuter les contrôles suivants.
+## From a public clone
+
+Read the [proposed vision](Vision.md), the [roadmap](ROADMAP.md) and then the [detailed work list](docs/TRAVAUX.md). Propose a change limited to an observable outcome and explain how to reproduce it. For storage-related work, use dummy media and also document when the operation must be refused.
+
+With Python 3.10+ and Git 2.38+ in a terminal opened at the repository root, run the following checks.
 
 ```bash
 python scripts/verifier_plan.py
@@ -12,15 +16,17 @@ python -m unittest discover -s tests -v
 git diff --check
 ```
 
-Selon la distribution, utiliser `python3` si nécessaire. Le contrôle vérifie les références de la vision, les liens locaux, les dépendances et la cohérence de l’index. Il ne demande ni connexion à un hébergeur ni droits élevés. Les tests de l’application seront ajoutés à mesure que le produit prendra forme.
+Depending on the distribution, use `python3` if necessary. The check verifies vision references, local links, dependencies and index consistency. It requires neither a connection to a hosting service nor elevated privileges. Application tests will be added as the product takes shape.
 
-Ne joindre aux contributions publiques ni configurations identifiantes ni secrets ni images de supports. Pour les rapports, décrire les symptômes et utiliser des valeurs fictives. Les commentaires, tickets et fichiers de ce dépôt sont publics, y compris [Retours-PO.md](Retours-PO.md).
+Do not attach identifying configurations, secrets or media images to public contributions. For reports, describe the symptoms and use fictional values. This repository's comments, tickets and files are public, including [Retours-PO.md](Retours-PO.md).
 
-## Pour la maintenance
+<a id="pour-la-maintenance"></a>
 
-Le projet a été initialisé avec **Method_dev 9.1.0**, édition pilote du 23 décembre 2026. L’état propre à NixFlash est versionné dans [project.json](.method/project.json), [map.json](.method/map.json) et [gates.json](.method/gates.json). Les outils, modèles et rapports de travail restent locaux. On peut consulter l’intégralité du plan sans installer ces outils.
+## Maintenance
 
-Si le kit est déjà disponible sur le poste, indiquer son dossier contenant `START.md` et `tools/` à la commande ci-dessous. Le script contrôle l’empreinte des fichiers immuables de la version prévue, ne télécharge rien et préserve le suivi existant. Ne pas répéter `init`.
+The project was initialized with **Method_dev 9.1.0**, pilot edition dated December 23, 2026. NixFlash-specific state is versioned in [project.json](.method/project.json), [map.json](.method/map.json) and [gates.json](.method/gates.json). Tools, templates and work reports remain local. The entire roadmap can be consulted without installing those tools.
+
+If the kit is already available on the workstation, specify its directory containing `START.md` and `tools/` in the command below. The script checks fingerprints of the immutable files for the expected version, downloads nothing, and preserves existing tracking state. Do not repeat `init`.
 
 ```bash
 python scripts/installer_methode.py "/chemin/vers/le-kit-9.1.0"
@@ -29,14 +35,16 @@ python .method/tools/method.py validate
 python .method/tools/method.py vision depth
 ```
 
-Les changements de suivi se font avec la commande de la méthode. Régénérer ensuite la vue lisible avec `python scripts/verifier_plan.py --ecrire`, puis contrôler le diff et les fichiers indexés. La vue ne doit jamais être modifiée à la main. Le fichier `.method/STATUS.html` est une restitution locale.
+Tracking changes are made through the method command. Then regenerate the readable view with `python scripts/verifier_plan.py --ecrire` and inspect the diff and indexed files. The view must never be edited manually. The `.method/STATUS.html` file is a local rendering.
 
-La première étape de développement attend la validation explicite des fondations par le responsable produit. L’autonomie est limitée par défaut aux branches de travail. Aucune fusion, publication de version, dépense ou opération sur support réel n’est autorisée par la seule présence d’un ticket.
+The first development stage awaits explicit approval of the foundations by the product owner. By default, autonomy is limited to work branches. The mere existence of a ticket does not authorize merging, publishing a release, incurring expenses, or operations on real media.
 
-À la fin d’une passe, examiner les possibilités de réemploi, vérifier les nouvelles entrées pour éliminer toute donnée privée, puis enregistrer le point de reprise. Les preuves et journaux bruts restent hors du dépôt public.
+At the end of a pass, examine opportunities for reuse, review new entries to eliminate private information, and record the point at which to resume. Evidence and raw logs stay outside the public repository.
 
-## Contrôles de l’application MVP
+<a id="contrôles-de-lapplication-mvp"></a>
 
-Exécuter également `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `npm ci`, `npm run check`, `npm test` et `npm run build`. Le parcours `cargo run -p nixflash-cli -- demo <répertoire-temporaire>` utilise uniquement des images synthétiques et des fichiers `.virtual`.
+## MVP application checks
 
-La compilation native `cargo check -p nixflash-desktop --features desktop` exige `pkg-config`, GLib, GTK et WebKit pour Tauri. Son échec dans un environnement qui ne les fournit pas doit être consigné comme limite d’environnement, jamais comme réussite. Aucun test ne doit ouvrir un périphérique physique en écriture ou utiliser de droits élevés.
+Also run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `npm ci`, `npm run check`, `npm test` and `npm run build`. The `cargo run -p nixflash-cli -- demo <répertoire-temporaire>` workflow uses only synthetic images and `.virtual` files.
+
+The native build `cargo check -p nixflash-desktop --features desktop` requires `pkg-config`, GLib, GTK and WebKit for Tauri. A failure in an environment that does not provide these must be recorded as an environment limitation, never as success. No test may open a physical device for writing or use elevated privileges.
