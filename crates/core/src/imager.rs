@@ -70,15 +70,19 @@ pub fn prepare_catalog(
     }
     let path = image.canonicalize()?;
     check_layout(&path, expected.size_bytes)?;
+    // Tags match this single export in Imager. Architecture and partition
+    // layout alone cannot establish compatibility with a specific board.
+    let tag = format!("nixflash-{}", &expected.sha256[..16]);
     let data = json!({
         "imager": { "devices": [{
-            "name": "Raspberry Pi 5", "description": "NixFlash", "tags": ["pi5-64bit"],
+            "name": format!("NixOS · {}", expected.profile_id),
+            "description": "NixFlash", "tags": [tag],
             "icon": "", "matching_type": "inclusive", "capabilities": []
         }] },
         "os_list": [{
             "name": format!("NixFlash · {} · {}", expected.profile_id, &expected.sha256[..12]),
             "description": format!("NixOS · Git {}", expected.source_revision),
-            "devices": ["pi5-64bit"], "icon": "", "url": local_url(&path)?,
+            "devices": [tag], "icon": "", "url": local_url(&path)?,
             "extract_size": expected.size_bytes, "image_download_size": expected.size_bytes,
             "extract_sha256": expected.sha256
         }]
@@ -132,7 +136,7 @@ mod tests {
         let (size_bytes, sha256) = hash_raw_file(&image).unwrap();
         let mut manifest = ImageManifest {
             format_version: 1,
-            profile_id: "pi5".into(),
+            profile_id: "portable-arm".into(),
             profile_name: "test".into(),
             profile_kind: ProfileKind::SdCard,
             architecture: Architecture::Aarch64,
@@ -151,6 +155,9 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_slice(&fs::read(catalog).unwrap()).unwrap();
         let os = &parsed["os_list"][0];
+        let device = &parsed["imager"]["devices"][0];
+        assert_eq!(device["name"], "NixOS · portable-arm");
+        assert_eq!(device["tags"], os["devices"]);
         assert_eq!(os["extract_sha256"], manifest.sha256);
         assert!(os["url"].as_str().unwrap().starts_with("file:///"));
         assert!(os.get("init_format").is_none());

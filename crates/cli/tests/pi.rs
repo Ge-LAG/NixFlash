@@ -21,7 +21,7 @@ fn inspect_and_cancel_without_building_or_opening_imager() {
         root.join("nixflash.toml"),
         r#"schema_version = 1
 [[profiles]]
-id = "pi5"
+id = "portable-arm"
 name = "Pi"
 description = "Pi 5"
 architecture = "aarch64"
@@ -64,7 +64,7 @@ target_attribute = "packages.aarch64-linux.sd"
     let inspected = run(&["--inspect"]);
     assert!(inspected.status.success(), "{:?}", inspected.stderr);
     let status: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
-    assert_eq!(status["profiles"][0]["id"], "pi5");
+    assert_eq!(status["profiles"][0]["id"], "portable-arm");
     assert!(!run(&["--inspect", "--profile", "missing"]).status.success());
     assert!(!run(&["--inspect", "--imager"]).status.success());
     for args in [
@@ -108,7 +108,7 @@ echo '[{{"outputs":{{"out":"{}"}}}}]'
     let result = Command::new(env!("CARGO_BIN_EXE_nixflash"))
         .arg("export")
         .arg(&root)
-        .arg("pi5")
+        .arg("portable-arm")
         .arg(status["revision"].as_str().unwrap())
         .arg(status["lock_sha256"].as_str().unwrap())
         .arg(tmp.path())
@@ -126,6 +126,28 @@ echo '[{{"outputs":{{"out":"{}"}}}}]'
     assert!(logs.contains("Image relue et vérifiée"));
     assert!(!logs.contains("secret-not-for-export"));
     assert!(!exported.to_string().contains("temperature_c"));
+    // A project may offer multiple eligible images. No board gets priority.
+    let config = root.join("nixflash.toml");
+    let mut text = fs::read_to_string(&config).unwrap();
+    let (_, profile) = text.split_once("[[profiles]]").unwrap();
+    let other = profile.replace("portable-arm", "pi5");
+    text.push_str("[[profiles]]");
+    text.push_str(&other);
+    fs::write(config, text).unwrap();
+    assert!(Command::new("git")
+        .current_dir(&root)
+        .args(["-c", "user.name=Tests"])
+        .args(["-c", "user.email=tests@example.invalid"])
+        .args(["commit", "-qam", "another board"])
+        .status()
+        .unwrap()
+        .success());
+    let ambiguous = run(&[]);
+    assert!(!ambiguous.status.success());
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("--profile"));
+    for id in ["portable-arm", "pi5"] {
+        assert!(run(&["--inspect", "--profile", id]).status.success());
+    }
     fs::write(root.join("modules/display.nix"), "{ changed = true; }").unwrap();
     assert!(!run(&["--inspect"]).status.success());
     assert_eq!(fs::read_dir(out).unwrap().count(), 0);

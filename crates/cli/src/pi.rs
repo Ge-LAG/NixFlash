@@ -32,7 +32,7 @@ fn confirm(prompt: &str, phrase: &str) -> Result<()> {
 
 pub(super) fn run(
     project: &Path,
-    id: &str,
+    requested: Option<String>,
     output: Option<PathBuf>,
     imager: bool,
     inspect: bool,
@@ -50,14 +50,23 @@ pub(super) fn run(
     }
     let snapshot = inspect_project(project)?;
     require_ready(&snapshot)?;
-    let profile = snapshot
-        .profiles
-        .iter()
-        .find(|p| {
-            p.id == id && p.architecture == Architecture::Aarch64 && p.kind == ProfileKind::SdCard
-        })
+    let mut eligible = snapshot.profiles.iter().filter(|p| {
+        p.architecture == Architecture::Aarch64
+            && p.kind == ProfileKind::SdCard
+            && requested.as_ref().is_none_or(|id| id == &p.id)
+    });
+    let profile = eligible
+        .next()
         .ok_or_else(|| CoreError::InvalidProject("profil SD ARM64 absent".into()))?
         .clone();
+    if inspect {
+        return print_json(&snapshot);
+    }
+    if eligible.next().is_some() {
+        let message = "plusieurs profils SD ARM64, préciser --profile ID";
+        return Err(CoreError::InvalidProject(message.into()).into());
+    }
+    let id = profile.id.clone();
     eprintln!(
         "Projet {:?}\nGit {}\nVerrou SHA-256 {}\nProfil {} • {}",
         snapshot.root,
@@ -66,9 +75,6 @@ pub(super) fn run(
         profile.id,
         profile.target_attribute
     );
-    if inspect {
-        return print_json(&snapshot);
-    }
     let destination = output.unwrap_or(std::env::current_dir()?);
     existing_directory(&destination)?;
     let destination = destination.canonicalize()?;

@@ -82,6 +82,20 @@ class Usb(unittest.TestCase):
         view = usb.preview(self.bus, self.request)
         return dict(area="usb", action="write", token=view["token"], confirm=view["phrase"])
 
+    def test_usb_accepts_safe_project_package_names_only(self):
+        for target in ("packages.x86_64-linux.recovery.live-image", "packages.x86_64-linux.demo"):
+            self.manifest["target_attribute"] = target
+            self.sidecar.write_text(json.dumps(self.manifest))
+            self.plan()
+        for target in ("packages.x86_64-linux.", "packages.x86_64-linux..iso",
+                       "packages.aarch64-linux.iso", "packages.x86_64-linux.iso#other",
+                       "packages.x86_64-linux.iso --impure", "packages.x86_64-linux." + "a" * 256):
+            with self.subTest(target=target), self.assertRaises(cache.Refused):
+                self.manifest["target_attribute"] = target
+                self.sidecar.write_text(json.dumps(self.manifest))
+                self.plan()
+        self.assertEqual(self.bus.opened, 0)
+
     def test_refuse_internal_fixed_mounted_protected_or_ambiguous(self):
         for obj, component, name, value in (
             ("stick", usb.DRIVE, "ConnectionBus", "nvme"),

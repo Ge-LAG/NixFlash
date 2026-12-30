@@ -188,7 +188,9 @@ def source_info(file, checksum):
     manifest = images.manifest(raw)
     require(manifest["builder"] == "nix" and manifest["architecture"] == "x86_64"
             and manifest["profile_kind"] == "installer" and manifest["encoding"] == "raw"
-            and manifest["target_attribute"] == "packages.x86_64-linux.installer"
+            and len(manifest["target_attribute"]) <= 256
+            and re.fullmatch(r"packages\.x86_64-linux(?:\.[A-Za-z0-9_-]+)+",
+                             manifest["target_attribute"])
             and checksum == manifest["sha256"] and manifest["size_bytes"] % 512 == 0,
             "usb_image")
     stamp = images.info(file)

@@ -14,7 +14,8 @@ fn installer(kind: ProfileKind, arch: Architecture, encoding: ImageEncoding, tar
     kind == ProfileKind::Installer
         && arch == Architecture::X86_64
         && encoding == ImageEncoding::Raw
-        && target == "packages.x86_64-linux.installer"
+        && target.starts_with("packages.x86_64-linux.")
+        && crate::project::valid_target(target)
 }
 
 impl Profile {

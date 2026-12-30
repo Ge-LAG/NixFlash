@@ -18,7 +18,7 @@ description = "NOT BOOTABLE"
 architecture = "x86_64"
 kind = "installer"
 encoding = "raw"
-target_attribute = "packages.x86_64-linux.installer"
+target_attribute = "packages.x86_64-linux.recovery.live-image"
 "#;
 const EFI: usize = 20 * 2048;
 const CATALOG: usize = 19 * 2048;
@@ -104,6 +104,27 @@ fn real_uefi_iso() {
 }
 
 #[test]
+fn installer_targets_are_declared_by_the_project() {
+    let mut profile: Profile = toml::from_str(PC).unwrap();
+    assert!(profile.is_pc_installer());
+    profile.target_attribute = "packages.x86_64-linux.installer".into();
+    assert!(profile.is_pc_installer());
+    for invalid in [
+        "packages.x86_64-linux",
+        "packages.x86_64-linux.",
+        "packages.x86_64-linux..iso",
+        "packages.aarch64-linux.iso",
+        "packages.x86_64-linux.other#iso",
+        "packages.x86_64-linux.iso --impure",
+    ] {
+        profile.target_attribute = invalid.into();
+        assert!(!profile.is_pc_installer());
+    }
+    profile.target_attribute = format!("packages.x86_64-linux.{}", "x".repeat(256));
+    assert!(!profile.is_pc_installer());
+}
+
+#[test]
 fn rejects_broken_layout_before_publication() {
     let tmp = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
@@ -177,7 +198,7 @@ fn plan_and_monitor_use_one_locked_installer_target() {
 if [ "$1" = --version ]; then echo "nix (Nix) 2.35"; exit 0; fi
 case "$*" in *--no-update-lock-file*--no-write-lock-file*) ;; *) exit 2 ;; esac
 case "$*" in *nixosConfigurations*) exit 3 ;; esac
-case "$*" in *path:.#packages.x86_64-linux.installer*) ;; *) exit 4 ;; esac
+case "$*" in *path:.#packages.x86_64-linux.recovery.live-image*) ;; *) exit 4 ;; esac
 case "$*" in *--dry-run*) echo 'this derivation will be built:' >&2 ;; esac
 printf '[{"outputs":{"out":"%s"}}]' '@OUTPUT@'
 "#;

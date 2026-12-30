@@ -26,7 +26,7 @@ use thiserror::Error;
 #[command(
     name = "nixflash",
     version,
-    about = "Préparer NixOS pour une clé USB UEFI ou une carte Raspberry Pi"
+    about = "Préparer NixOS pour une clé USB UEFI ou une carte SD ARM64"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -58,8 +58,9 @@ enum Commands {
     /// Construire un profil SD ARM64 d'un clone local, après confirmation.
     Pi {
         project: PathBuf,
-        #[arg(long, default_value = "pi5")]
-        profile: String,
+        /// Identifiant du dépôt. Facultatif si un seul profil SD ARM64 existe.
+        #[arg(long)]
+        profile: Option<String>,
         /// Dossier existant pour un nouvel export privé.
         #[arg(long)]
         output: Option<PathBuf>,
@@ -383,16 +384,7 @@ fn demo_project() -> Result<(TempDir, PathBuf)> {
     fs::write(root.join("flake.lock"), "{}")?;
     fs::write(
         root.join("nixflash.toml"),
-        r#"schema_version = 1
-[[profiles]]
-id = "pc-uefi-installer"
-name = "PC UEFI — démonstrateur"
-description = "Image synthétique non amorçable"
-architecture = "x86_64"
-kind = "installer"
-encoding = "raw"
-target_attribute = "packages.x86_64-linux.installer"
-"#,
+        include_str!("../../../profiles/reference/nixflash.toml"),
     )?;
     for args in [
         vec!["init", "-q"],
@@ -419,7 +411,12 @@ fn demo(output: &Path) -> Result<DemoOutput> {
     existing_directory(output)?;
     let (_project_temp, root) = demo_project()?;
     let snapshot = inspect_project(&root)?;
-    let profile = snapshot.profiles.first().ok_or(AppError::Input)?.clone();
+    let profile = snapshot
+        .profiles
+        .iter()
+        .find(|profile| profile.is_pc_installer())
+        .ok_or(AppError::Input)?
+        .clone();
     let consent = consent(&snapshot.revision, &snapshot.lock_sha256, true);
     let workspace = tempfile::tempdir()?;
     let request = nixflash_core::BuildRequest {
@@ -549,14 +546,14 @@ fn run(cli: Cli) -> Result<()> {
         }
         Commands::Pi {
             project,
-            profile,
+            profile: requested,
             output,
             imager,
             inspect,
             reuse,
             dashboard,
         } => pi::run(
-            &project, &profile, output, imager, inspect, reuse, dashboard,
+            &project, requested, output, imager, inspect, reuse, dashboard,
         )
         .map_err(|error| {
             eprintln!("Préparation Pi interrompue • {error}");

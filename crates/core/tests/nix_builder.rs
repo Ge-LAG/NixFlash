@@ -351,6 +351,37 @@ fn missing_nix_is_an_explicit_blocker() {
 }
 
 #[test]
+fn image_only_plan_needs_no_named_system() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("project");
+    project(&root);
+    let config = root.join("nixflash.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    let text = text.replace("pi5-hdmi", "demo.arm");
+    fs::write(config, text.replace("sd-hdmi", "my-images.demo")).unwrap();
+    assert!(Command::new("git")
+        .current_dir(&root)
+        .args(["commit", "-qam", "image only"])
+        .status()
+        .unwrap()
+        .success());
+    let program = tmp.path().join("fake-nix");
+    fake_nix(
+        &program,
+        r#"if [ "$1" = --version ]; then echo "nix test"; exit 0; fi
+case "$*" in *nixosConfigurations*) exit 4 ;; esac
+case "$*" in *--dry-run*path:.#packages.aarch64-linux.my-images.demo) echo '[]' ;; *) exit 5 ;; esac"#,
+    );
+    let builder = NixBuilder::with_program(program);
+    let cancel = AtomicBool::new(false);
+    let scratch = tempfile::tempdir().unwrap();
+    let req = request(&root, scratch.path());
+    assert!(req.system_attribute().is_err());
+    let plan = builder.plan_image(&req, &cancel).unwrap();
+    assert_eq!(plan.local_outputs_of_two, None);
+}
+
+#[test]
 fn incremental_plan_and_build_use_the_same_two_locked_targets() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("project");

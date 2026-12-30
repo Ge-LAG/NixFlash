@@ -125,6 +125,15 @@ fn read_profiles(root: &Path) -> Result<Vec<Profile>, CoreError> {
     parse_profiles(&fs::read_to_string(path)?)
 }
 
+pub(crate) fn valid_target(attribute: &str) -> bool {
+    attribute.len() <= 256
+        && (attribute.starts_with("packages.") || attribute.starts_with("nixosConfigurations."))
+        && !attribute.split('.').any(str::is_empty)
+        && attribute
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 fn parse_profiles(text: &str) -> Result<Vec<Profile>, CoreError> {
     let config: ProjectConfig = toml::from_str(text)
         .map_err(|_| CoreError::InvalidProject("nixflash.toml invalide".into()))?;
@@ -147,15 +156,7 @@ fn parse_profiles(text: &str) -> Result<Vec<Profile>, CoreError> {
                 "identifiant de profil invalide ou dupliqué".into(),
             ));
         }
-        let attribute = &profile.target_attribute;
-        if attribute.len() > 256
-            || attribute.split('.').any(str::is_empty)
-            || !(attribute.starts_with("packages.")
-                || attribute.starts_with("nixosConfigurations."))
-            || !attribute
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        {
+        if !valid_target(&profile.target_attribute) {
             return Err(CoreError::InvalidProject(
                 "attribut de construction non pris en charge".into(),
             ));
@@ -187,12 +188,12 @@ pub fn inspect_project(root: &Path) -> Result<ProjectSnapshot, CoreError> {
     } else {
         String::new()
     };
-    let profiles = if has_flake && has_lock {
+    let mut profiles = if !dirty && has_flake && has_lock {
         read_profiles(root)?
     } else {
         Vec::new()
     };
-    if !dirty && !profiles.is_empty() {
+    if !profiles.is_empty() {
         // A clean work tree may still hide an ignored or assume-unchanged
         // profile. Do not present such a profile as belonging to this commit.
         let declared = git(
@@ -200,7 +201,10 @@ pub fn inspect_project(root: &Path) -> Result<ProjectSnapshot, CoreError> {
             &["cat-file", "blob", &format!("{revision}:nixflash.toml")],
         )
         .and_then(|text| parse_profiles(&text));
-        dirty = !declared.is_ok_and(|committed| committed == profiles);
+        if !declared.is_ok_and(|committed| committed == profiles) {
+            dirty = true;
+            profiles.clear();
+        }
     }
     let name = root
         .file_name()
@@ -437,6 +441,38 @@ target_attribute = "packages.aarch64-linux.sd-hdmi"
             snapshot.profiles[0].architecture,
             crate::Architecture::Aarch64
         );
+    }
+
+    #[test]
+    fn never_advertise_local_changes_as_committed_profiles() {
+        let (_temp, root) = fixture();
+        let config = root.join("nixflash.toml");
+        let text = fs::read_to_string(&config).unwrap();
+        let git = |args: &[&str]| {
+            assert!(Command::new("git")
+                .current_dir(&root)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        };
+        git(&["update-index", "--assume-unchanged", "nixflash.toml"]);
+        fs::write(&config, text.replace("pi5-hdmi", "other-board")).unwrap();
+        let snapshot = inspect_project(&root).unwrap();
+        assert!(snapshot.dirty);
+        assert!(snapshot.profiles.is_empty());
+        git(&["update-index", "--no-assume-unchanged", "nixflash.toml"]);
+        git(&["commit", "-qam", "new profile"]);
+        let snapshot = inspect_project(&root).unwrap();
+        require_ready(&snapshot).unwrap();
+        assert_eq!(snapshot.profiles.len(), 1);
+        assert_eq!(snapshot.profiles[0].id, "other-board");
+        git(&["rm", "-q", "nixflash.toml"]);
+        git(&["commit", "-qm", "remove profile declaration"]);
+        let snapshot = inspect_project(&root).unwrap();
+        assert!(!snapshot.dirty);
+        assert!(snapshot.profiles.is_empty());
+        assert!(require_ready(&snapshot).is_err());
     }
 
     #[test]

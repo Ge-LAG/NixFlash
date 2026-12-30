@@ -23,7 +23,7 @@ pub struct BuildRequest {
 }
 
 impl BuildRequest {
-    /// Explicit convention for Pi profiles. A dotted name would select
+    /// Optional convention for SD profiles. A dotted name would select
     /// nested attributes instead of the agreed configuration.
     pub fn system_attribute(&self) -> Result<String, CoreError> {
         self.validate()?;
@@ -33,9 +33,15 @@ impl BuildRequest {
             ));
         }
         let id = &self.profile.id;
-        if id.contains('.') {
+        if id.is_empty()
+            || id.len() > 64
+            || id.starts_with('-')
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
             return Err(CoreError::InvalidProject(
-                "profil sans point requis pour le mode incrémental".into(),
+                "profil sans point ni tiret initial requis pour le mode incrémental".into(),
             ));
         }
         Ok(format!(
@@ -483,6 +489,25 @@ impl NixBuilder {
             ProfileKind::SdCard => Some(request.system_attribute()?),
             ProfileKind::Installer => None,
         };
+        self.plan_targets(request, cancel, system)
+    }
+
+    /// Preview only the declared image. No matching nixosConfigurations
+    /// output is needed unless the user opts in to system protection.
+    pub fn plan_image(
+        &self,
+        request: &BuildRequest,
+        cancel: &AtomicBool,
+    ) -> Result<BuildPlan, CoreError> {
+        self.plan_targets(request, cancel, None)
+    }
+
+    fn plan_targets(
+        &self,
+        request: &BuildRequest,
+        cancel: &AtomicBool,
+        system: Option<String>,
+    ) -> Result<BuildPlan, CoreError> {
         let (workspace, _) = self.prepare(request, cancel)?;
         let mut command = self.build_command(&workspace, false);
         command.args(["--dry-run", "--no-link"]).args([
