@@ -11,7 +11,7 @@ const state = {
 it('labels folder-only evidence and requires a fresh preview and typed confirmation', async () => {
   const command = vi.fn(async (_: string, args: Record<string, unknown>) => {
     if (args.action === 'plan') return { ...state, plan: {
-      snapshot: id, remaining: 0, proof: 'proof', nar_bytes: 90, compressed: 42, objects: [],
+      snapshot: id, remaining: 0, source_files: 1, source_bytes: 82, last_source_copy: true, proof: 'proof', nar_bytes: 90, compressed: 42, objects: [],
     }};
     return state;
   });
@@ -23,6 +23,7 @@ it('labels folder-only evidence and requires a fresh preview and typed confirmat
   fireEvent.change(screen.getByLabelText('Snapshot ID'), { target: { value: id } });
   fireEvent.click(screen.getByText('Preview removal'));
   const button = await screen.findByText('Quarantine for seven days');
+  expect(screen.getByText(/Last known copy of these sources/)).toBeInTheDocument();
   expect(button).toBeDisabled();
   fireEvent.change(screen.getByLabelText(/first twelve/), { target: { value: id.slice(0, 12) } });
   fireEvent.click(button);

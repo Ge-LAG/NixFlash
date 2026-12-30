@@ -355,6 +355,8 @@ def crosscheck(directory, meta):
 def tally(items):
     counts, objects, hashes, encoded = Counter(), {}, {}, {}
     cumulative = 0
+    representations = {}
+    comparable = True
     for meta in items:
         for path, obj in meta["objects"].items():
             identity = (obj["hash"], obj["bytes"])
@@ -363,16 +365,35 @@ def tally(items):
             if "file_hash" in obj:
                 need(encoded.setdefault(obj["file_hash"], obj["compressed"]) == obj["compressed"])
                 cumulative += obj["compressed"]
+                if representations.setdefault(obj["hash"], obj["file_hash"]) != obj["file_hash"]:
+                    comparable = False
+            else:
+                comparable = False
             counts[path] += 1
     logical = sum(counts[p] * n for p, (_, n) in objects.items())
     unique = sum(n for _, n in objects.values())
     shared = sum(n for p, (_, n) in objects.items() if counts[p] > 1)
+    comparable = comparable and len(representations) == len(encoded)
     return dict(logical_bytes=logical, unique_paths=len(objects), unique_bytes=unique,
+                compression_delta_bytes=sum(hashes.values()) - sum(encoded.values()) if comparable else None,
                 shared_paths=sum(n > 1 for n in counts.values()), shared_bytes=shared,
                 unique_objects=len(hashes), unique_object_bytes=sum(hashes.values()),
                 unique_compressed_bytes=sum(encoded.values()),
                 compressed_saved_bytes=cumulative - sum(encoded.values()),
                 saved_bytes=logical - unique), counts
+
+
+def estimate_growth(snapshots):
+    """Use up to nine most recent comparable observations, newest first."""
+    samples = {}
+    for item in snapshots:
+        group = samples.setdefault((item["project"], item["profile"]), [])
+        if len(group) < 9 and size(item["added_bytes"]):
+            group.append(item["added_bytes"])
+    for item in snapshots:
+        values = sorted(samples[item["project"], item["profile"]])
+        n = len(values)
+        item["next_growth_bytes"] = (values[n // 2] + values[(n - 1) // 2]) // 2 if n >= 3 else None
 
 
 class Vault:
@@ -464,6 +485,7 @@ class Vault:
                                   source_bytes=None if meta["sources"] is None else
                                   sum(f[0] for f in meta["sources"].values())))
         snapshots.sort(key=lambda row: row["created"], reverse=True)
+        estimate_growth(snapshots)
         return dict(repository_id=self.id, format=1, key_path=str(Path.home() / ".config/nixflash/cache.agekey"),
                     snapshots=snapshots, stats=stats, projects={k: tally(g)[0] for k, g in groups.items()})
 

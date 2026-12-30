@@ -12,13 +12,13 @@ import type { ProjectRef } from './services/desktop';
 interface Snapshot {
   id: string; project: string; profile: string; revision: string; lock_sha256: string;
   created: number; bytes: number; paths: number; exclusive_bytes: number; shared_bytes: number;
-  compressed_bytes?: number; shared_paths?: number;
+  compressed_bytes?: number; shared_paths?: number; next_growth_bytes?: number | null;
   added_bytes: number | null; source_bytes: number | null;
 }
 interface Totals {
   logical_bytes: number; unique_paths: number; unique_bytes: number; shared_bytes: number; saved_bytes: number;
   shared_paths?: number; unique_objects?: number; unique_object_bytes?: number;
-  unique_compressed_bytes?: number; compressed_saved_bytes?: number;
+  unique_compressed_bytes?: number; compressed_saved_bytes?: number; compression_delta_bytes?: number | null;
 }
 interface Repository {
   repository_id: string;
@@ -49,12 +49,18 @@ type Submit = (action: string, fields?: Fields) => void;
 function TotalsPanel({ totals, caption, language }: { totals: Totals; caption: string; language: Language }) {
   const l = local(language);
   const count = (n?: number) => n?.toLocaleString(language) ?? translate(language, 'unknown');
+  const delta = totals.compression_delta_bytes;
+  const savings = delta == null || !Number.isSafeInteger(delta) ? translate(language, 'unknown')
+    : (delta < 0 ? '−' : delta > 0 ? '+' : '') + quantity(Math.abs(delta), language);
   return <>
     <dl>
       <div><dt>{l('Chemins distincts', 'Distinct paths')}</dt><dd>{count(totals.unique_paths)}</dd></div>
       <div><dt>{l('Chemins communs', 'Shared paths')}</dt><dd>{count(totals.shared_paths)}</dd></div>
       <div><dt>{l('Objets NAR distincts', 'Distinct NAR objects')}</dt><dd>{count(totals.unique_objects)}</dd></div>
+      <div><dt>{l('Gain par compression', 'Compression savings')}</dt><dd>{savings}</dd></div>
     </dl>
+    <p className="subtle">{l('NAR distincts comparés un à un, taille initiale moins taille compressée. Un gain négatif indique une augmentation.',
+      'Distinct NARs compared one to one, original size minus compressed size. A negative value means compression increased the size.')}</p>
     <UsageTable language={language} caption={caption} rows={[
       [l('Volume logique avant partage', 'Logical size before sharing'), totals.logical_bytes],
       [l('Volume logique dédupliqué par chemin', 'Logical size deduplicated by path'), totals.unique_bytes],
@@ -198,6 +204,10 @@ function SnapshotPanel({ snapshot, submit, verified, ask, signature, project, cl
     <code className="path">flake.lock · {snapshot.lock_sha256}</code>
     <code className="path">{l('Identifiant', 'ID')} · {id}</code>
     <p>{snapshot.paths.toLocaleString(language)} {l('composants', 'components')} · {quantity(snapshot.bytes, language)}</p>
+    <p><strong>{l('Croissance estimée du prochain instantané', 'Estimated growth for the next snapshot')}</strong>
+      {' · '}{quantity(snapshot.next_growth_bytes, language)}</p>
+    <p className="subtle">{l('Médiane d’au moins trois ajouts récents pour ce projet et ce profil, hors métadonnées de publication. Le volume réseau reste inconnu.',
+      'Median of at least three recent increments for this project and profile, excluding publication metadata. Network transfer remains unknown.')}</p>
     <details>
       <summary>{l('Partage entre versions', 'Sharing between versions')}</summary>
       <p>{l('Chemins communs', 'Shared paths')} · {snapshot.shared_paths?.toLocaleString(language) ?? translate(language, 'unknown')}</p>

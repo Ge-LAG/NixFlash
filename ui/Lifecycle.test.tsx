@@ -66,6 +66,34 @@ describe('Life cycle controls', () => {
     expect(quantity(16384, 'en')).toBe('16 KiB (16,384 bytes)');
   });
 
+  it('separates signed NAR savings from historical file growth and unknown network usage', async () => {
+    const { props } = fixture();
+    const command = vi.fn().mockResolvedValueOnce({
+      ...vault,
+      stats: { ...vault.stats, unique_object_bytes: 16384, unique_compressed_bytes: 12288, compression_delta_bytes: 4096 },
+      projects: { [snapshot.project]: {
+        ...vault.stats, unique_object_bytes: 42, unique_compressed_bytes: 138, compression_delta_bytes: -96,
+      } },
+      snapshots: [{ ...snapshot, next_growth_bytes: 2048 }],
+    }).mockResolvedValueOnce({
+      ...vault, stats: { ...vault.stats, compression_delta_bytes: null },
+      snapshots: [{ ...snapshot, next_growth_bytes: null }],
+    });
+    render(<Backups {...props} command={command as unknown as DesktopCommand} source={null} service={new TauriService()} />);
+    change('Backup repository folder', repository);
+    click('Open repository');
+    const growth = await screen.findByText('Estimated growth for the next snapshot');
+    expect(growth.parentElement).toHaveTextContent('2 KiB (2,048 bytes)');
+    expect(screen.getByText(/Median of at least three recent increments/)).toHaveTextContent('Network transfer remains unknown');
+    open('Deduplication and volumes');
+    expect(screen.getByText('+4 KiB (4,096 bytes)')).toBeVisible();
+    fireEvent.click(screen.getByText(/Project · 333333333333/));
+    expect(screen.getByText('−96 B')).toBeVisible();
+    click('Open repository');
+    await waitFor(() => expect(growth.parentElement).toHaveTextContent('Unavailable'));
+    expect(screen.getByText('Compression savings').parentElement).toHaveTextContent('Unavailable');
+  });
+
   it('requires an exact operation-specific preview before removing a raw file', async () => {
     const { props, calls } = fixture();
     render(<ImageCatalog {...props} open={vi.fn()} />);

@@ -54,6 +54,19 @@ class VaultTests(unittest.TestCase):
         stats, _ = vault.tally([sample])
         self.assertEqual((stats["unique_bytes"], stats["unique_object_bytes"]), (22, 11))
 
+    def test_size_estimates_require_comparable_observations(self):
+        def sample(path, file, compressed):
+            return {"objects": {path: dict(hash="h", bytes=11, file_hash=file, compressed=compressed)}}
+        pair = [sample("a", "x", 5), sample("b", "x", 5)]
+        self.assertEqual(vault.tally(pair)[0]["compression_delta_bytes"], 6)
+        self.assertEqual(vault.tally([sample("a", "x", 20)])[0]["compression_delta_bytes"], -9)
+        self.assertIsNone(vault.tally(pair + [sample("a", "y", 4)])[0]["compression_delta_bytes"])
+        rows = [dict(project="p", profile="pi", added_bytes=n) for n in (35, 10, 999, None)]
+        rows += [dict(project="other", profile="pi", added_bytes=1),
+                 dict(project="p", profile="iso", added_bytes=3)]
+        vault.estimate_growth(rows)
+        self.assertEqual([row["next_growth_bytes"] for row in rows], [35] * 4 + [None, None])
+
     def test_interrupted_publication_never_appears_ready(self):
         instance = object.__new__(vault.Vault)
         instance.added = {}

@@ -16,7 +16,7 @@ ACTIONS = {
     "images": {"register", "verify", "update", "copy", "compress", "decompress", "backup",
                "restore", "restore_key", "policy", "policy_reset", "apply"},
     "storage": {"add", "copy", "verify", "detach", "queue", "undo", "purge", "resume",
-                "finish_backup", "plan"},
+                "finish_backup", "plan", "estimate"},
     "vault": {"init", "save", "import", "verify", "restore", "restore_admin", "export",
               "sources", "recover_key", "reindex"},
 }
@@ -81,7 +81,11 @@ def tracked(request, invoke):
             current.update(state="failed", finished=int(time.time()))
             images.write_json(path, dict(operations=records))
             raise
-        current.update(state="succeeded", finished=int(time.time()))
+        succeeded = True
+        if request["area"] == "images" and request["action"] == "verify":
+            succeeded = any(row["id"] == request["id"] and row["verification"] == "valid"
+                            for row in result["images"])
+        current.update(state="succeeded" if succeeded else "failed", finished=int(time.time()))
         images.write_json(path, dict(operations=records))
         return result
 

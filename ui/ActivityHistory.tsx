@@ -40,6 +40,8 @@ export function ActivityHistory({ language, command }: { language: Language; com
     import: l('Importation', 'Import'), export: l('Exportation', 'Export'), restore: l('Restauration', 'Restore'),
     restore_admin: l('Restauration autorisée', 'Authorized restore'), check_key: l('Contrôle de la clé', 'Check key'),
     recover_key: l('Récupération de clé', 'Recover key'), restore_key: l('Restauration de clé', 'Restore key'),
+    estimate: l('Estimation de copie', 'Estimate copy'),
+    finish_backup: l('Finalisation de la sauvegarde', 'Finish backup'),
     add: l('Ajout de destination', 'Add destination'), detach: l('Dissociation', 'Unlink'),
     plan: l('Simulation du retrait', 'Preview removal'), queue: l('Mise en quarantaine', 'Quarantine'),
     undo: l('Annulation de la quarantaine', 'Undo quarantine'), purge: l('Purge', 'Prune'), resume: l('Reprise', 'Resume'),

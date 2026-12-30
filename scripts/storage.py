@@ -118,14 +118,28 @@ def vault_request(req):
     action = req["action"]
     if action not in ("init", "save", "import"):
         result = vault.handle(req)
+        if action == "verify":
+            root = canonical(req["repository"])
+            repo = vault.Vault(root)
+            state = read_state(repo, root)
+            identifier = req["snapshot"]
+            require(result["repository_id"] == repo.id and result["verified"] == identifier)
+            marked = repo.inventory()
+            require(identifier in marked)
+            new = {}
+            evidence(new, {identifier: marked[identifier]})
+            state.setdefault("observed", {}).update(new["observed"])
+            commit(repo, state, "verified", identifier)
         if action == "reindex":
             root = canonical(req["repository"])
             repo = vault.Vault(root)
             state = read_state(repo, root)
             marked = inventory(repo)
+            require(result["repository_id"] == repo.id and result["reindexed"] == len(marked)
+                    and {entry["id"] for entry in result["snapshots"]} == set(marked))
             # Reading an external repository can rebuild evidence. It can
             # never grant local write authority or erase a missing reference.
-            if state["authority"]:
+            if state["root"] == str(root) and (state["authority"] or state.get("created_here")):
                 require(state["expected"].items() <= index(marked).items())
                 require(not state["transaction"], "storage_pending")
                 state["expected"] = index(marked)
@@ -145,11 +159,13 @@ def vault_request(req):
         root = canonical(req["repository"])
         repo = vault.Vault(root)
         state = read_state(repo, root)
-        require(not state_file(repo).exists() and not inventory(repo))
+        require(result["repository_id"] == repo.id and not state_file(repo).exists() and not inventory(repo))
+        state["created_here"] = True
         state["authority"] = req.get("local_authority") is True
     else:
         marked = inventory(repo)
         after = index(marked)
+        require(result["repository_id"] == repo.id and after.keys() - before.keys() == {result["saved"]})
         for key in after.keys() - before.keys():
             new = {}
             evidence(new, {key: marked[key]})
@@ -178,7 +194,18 @@ def selection(records, victim):
     for path, obj in sorted(objects.items()):
         if (path, obj["hash"]) not in retained:
             candidates.append(dict(path=path, nar_bytes=obj["bytes"], compressed=obj["compressed"]))
+    snapshot = records[victim]
+    source = snapshot.get("sources") or {}
+    entry = snapshot.get("entry", {})
+    unique_sources = bool(source) and not any(
+        key != victim and other.get("project") == snapshot.get("project")
+        and other.get("entry", {}).get("revision") == entry.get("revision")
+        and other.get("sources") == source for key, other in records.items())
     return dict(snapshot=victim, objects=candidates, remaining=len(records) - 1,
+                project=snapshot.get("project"), profile=entry.get("profile"),
+                revision=entry.get("revision"), lock_sha256=entry.get("lock_sha256"),
+                source_files=len(source), source_bytes=sum(v[0] for v in source.values()),
+                last_source_copy=unique_sources,
                 nar_bytes=sum(v["nar_bytes"] for v in candidates),
                 compressed=sum(v["compressed"] for v in candidates),
                 reclaimable=None)
@@ -221,6 +248,20 @@ def complete(repo, state):
     commit(repo, state, "purged", target)
 
 
+def estimate_copy(source, destination):
+    """Count only missing encoded NARs. No prediction of actual network traffic."""
+    received = set(index(destination).values())
+    missing = [item for item in source.values() if fingerprint(item) not in received]
+    present = {obj["file_hash"] for item in destination.values() for obj in item["objects"].values()}
+    payloads = {}
+    for item in missing:
+        for obj in item["objects"].values():
+            key, size = obj["file_hash"], obj["compressed"]
+            if key not in present:
+                require(payloads.setdefault(key, size) == size)
+    return dict(snapshots=len(missing), payloads=len(payloads), encoded_bytes=sum(payloads.values()))
+
+
 def replica(repo, root, state, request):
     kind = request["action"]
     if kind == "add":
@@ -243,6 +284,16 @@ def replica(repo, root, state, request):
         del state["replicas"][key]
         commit(repo, state, "detached", key)
         return
+    if kind == "estimate":
+        folder = canonical(link["path"])
+        require(not folder.is_relative_to(root) and not root.is_relative_to(folder))
+        dest = vault.Vault(folder)
+        require(dest.id == key and dest.id != repo.id, "storage_conflict")
+        source = checked(repo, state["expected"] if state["authority"] else None)
+        destination = checked(dest)
+        require(set(link["copies"]) <= set(index(destination).values()), "storage_conflict")
+        require(index(inventory(repo)) == index(source) and index(inventory(dest)) == index(destination))
+        return dict(destination=key, **estimate_copy(source, destination))
     link["state"] = "pending"
     commit(repo, state, "started_" + kind, key)
     try:
@@ -309,14 +360,16 @@ def handle(req):
     repo = vault.Vault(root)
     state = read_state(repo, root)
     action = req["action"]
-    local = state["authority"] and state["root"] == str(root)
+    local = state["authority"] is True and state["root"] == str(root)
+    creator = local or (state.get("created_here") is True and state["root"] == str(root))
     preview = None
     now = int(time.time())
-    if action in ("add", "copy", "verify", "detach"):
+    estimate = None
+    if action in ("add", "copy", "verify", "detach", "estimate"):
         require(not state["transaction"], "storage_pending")
-        replica(repo, root, state, req)
+        estimate = replica(repo, root, state, req)
     elif action != "list":
-        require(local, "storage_readonly")
+        require(local or (creator and action == "finish_backup"), "storage_readonly")
         target = req.get("snapshot", "")
         if action == "finish_backup":
             finish_backup(repo, state, target, req.get("confirm"))
@@ -359,7 +412,7 @@ def handle(req):
         links.append(dict(id=key, path=entry["path"], state=status, verified_at=entry["verified_at"],
                           verified_remote=False))
     pending = state["transaction"]
-    return dict(repository_id=repo.id, authority=local, replicas=links, queue=state["queue"],
+    return dict(repository_id=repo.id, authority=local, can_finish=creator, replicas=links, queue=state["queue"], estimate=estimate,
                 pending=pending["target"] if pending else None, plan=preview,
                 journal=state["journal"][-20:], preparing=preparing(repo),
                 snapshots=sorted(state["expected"] if local else repo.inventory()))

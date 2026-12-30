@@ -14,6 +14,13 @@ interface Preview {
   snapshot: string;
   objects: { path: string; nar_bytes: number; compressed: number }[];
   remaining: number;
+  project?: string;
+  profile?: string;
+  revision?: string;
+  lock_sha256?: string;
+  source_bytes?: number;
+  source_files?: number;
+  last_source_copy?: boolean;
   nar_bytes: number;
   compressed: number;
   proof: string;
@@ -27,8 +34,10 @@ interface Mirror {
 interface Status {
   repository_id: string;
   authority: boolean;
+  can_finish?: boolean;
   snapshots: string[];
   replicas: Mirror[];
+  estimate?: { destination: string; snapshots: number; payloads: number; encoded_bytes: number } | null;
   plan: Preview | null;
   pending: string | null;
   preparing?: string[];
@@ -113,7 +122,13 @@ function Destinations({ language, repository, busy, command, run }: Props) {
         {data.replicas.map(d => <article key={d.id} className="nf-card">
           <code className="path">{d.path}</code>
           <p role="status">{phases[d.state]}{d.verified_at && ' · ' + l('Dernière relecture', 'Last read-back') + ' ' + date(d.verified_at)}</p>
+          {data.estimate?.destination === d.id && <p role="status">
+            {data.estimate.snapshots} {l('instantanés à copier', 'snapshots to copy')} · {data.estimate.payloads} NAR · {exact(data.estimate.encoded_bytes)}
+            <br />{l('Charge NAR compressée absente. La copie réelle dépend aussi des blocs partagés, des sources et des métadonnées.',
+              'Missing compressed NAR payloads. Actual transfer also depends on shared blocks, sources and metadata.')}
+          </p>}
           <div className="build-row">
+            <button className="secondary" onClick={() => send('estimate', { destination: d.id })}>{l('Estimer la copie', 'Estimate copy')}</button>
             <button className="primary" onClick={() => send('copy', { destination: d.id })}>{l('Copier ou reprendre', 'Copy or resume')}</button>
             <button className="secondary" onClick={() => send('verify', { destination: d.id })}>{l('Relire cette copie', 'Verify this copy')}</button>
             <button className="text-button" onClick={() => setDetach(d.id)}>{l('Dissocier', 'Unlink')}</button>
@@ -131,7 +146,7 @@ function Destinations({ language, repository, busy, command, run }: Props) {
           <code className="path">{id}</code>
           <p>{l('Copie et nettoyage bloqués. Un contrôle complet précède la publication. En cas d’échec, conservez le dépôt intact.',
             'Copy and cleanup blocked. Publication requires a full check. If it fails, keep the repository intact.')}</p>
-          {data.authority && !data.pending && data.preparing?.length === 1 && <>
+          {(data.can_finish ?? data.authority) && !data.pending && data.preparing?.length === 1 && <>
             <label className="field">{l('Saisissez les douze premiers caractères pour publier', 'Enter the first twelve characters to publish')}
               <input value={finish} maxLength={12} autoComplete="off" onChange={event => setFinish(event.target.value)} />
             </label>
@@ -164,11 +179,17 @@ function Destinations({ language, repository, busy, command, run }: Props) {
             </button>}
           </div>}
           {plan && <div role="status">
+            {plan.revision && <p className="path">{plan.profile} · Git {plan.revision}<br />{l('Projet', 'Project')} · {plan.project}<br />flake.lock · {plan.lock_sha256}</p>}
+            {plan.source_files ? <p>{plan.source_files} {l('fichiers sources', 'source files')} · {exact(plan.source_bytes ?? 0)}</p> : null}
+            {plan.last_source_copy && <p role="alert" className="error-banner">
+              {l('Dernière copie connue de ces sources pour cette révision dans le dépôt. Exportez-les avant de poursuivre.',
+                'Last known copy of these sources for this revision in this repository. Export them before continuing.')}
+            </p>}
             <p>{l('Instantanés restants', 'Remaining snapshots')} · {plan.remaining}</p>
             {!plan.remaining && <p className="error-banner">{l('Dernière version du dépôt. Sa suppression empêchera toute récupération depuis ce dépôt.',
               'Last version in this repository. Deleting it would prevent recovery from here.')}</p>}
             <details>
-              <summary>{plan.objects.length} {l('objets sans autre référence', 'objects with no other references')}</summary>
+              <summary>{plan.objects.length} {l('chemins NAR sans autre référence', 'NAR paths with no other references')}</summary>
               <table><thead><tr><th>{l('Chemin', 'Path')}</th><th>NAR</th><th>{l('Compressé', 'Compressed')}</th></tr></thead>
                 <tbody>{plan.objects.map(row => <tr key={row.path}>
                   <th scope="row"><code className="path">{row.path}</code></th><td>{exact(row.nar_bytes)}</td><td>{exact(row.compressed)}</td>

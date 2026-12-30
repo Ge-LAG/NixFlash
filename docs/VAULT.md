@@ -30,7 +30,9 @@ Creation still reads and stages the full closure locally, then reads the candida
 | `unique_compressed_bytes` and `compressed_saved_bytes` | Distinct compressed payload bytes and repeated compressed bytes by file digest, before repository encryption |
 | `physical_bytes` | Sum of file lengths in the encrypted repository, including indexes, metadata and unused packs. It excludes filesystem allocation effects |
 | `added_bytes` | Repository file-length growth during that backup before final tagging. Unknown for copies, older snapshots and negative changes |
-| `transfer_bytes` | Unknown without an observed transfer |
+| `compression_delta_bytes` | Distinct NAR bytes minus distinct encoded payload bytes, before encryption. Negative indicates expansion. Unknown when one NAR has multiple encodings or a comparable mapping cannot be established |
+| `next_growth_bytes` | Median of up to nine latest recorded additions for that project and profile, rounded down, only after three usable observations. Includes initial setup effects and excludes final tag changes. It is an estimate, never a space reservation |
+| `transfer_bytes` | Unknown without an observed transfer. [Preview a directory copy](STORAGE.md) to compare missing encoded payloads |
 | `exclusive_bytes` | NAR volume referenced only by this snapshot within the current inventory |
 
 For snapshots ABCD, ABCE and ABEF, six paths appear twelve times in total. A, B, C and E contribute once each to the shared volume. If each path is 10 MiB, the total is 120 MiB before deduplication and 60 MiB by distinct path. These figures do not predict reclaimable disk space. Restic may retain packs for other snapshots, and filesystem snapshots may retain deleted data.

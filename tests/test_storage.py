@@ -83,6 +83,53 @@ class StorageTests(unittest.TestCase):
         plan = self.call("plan", snapshot=target)["plan"]
         return dict(snapshot=target, confirm=target, proof=plan["proof"])
 
+    def test_removal_of_the_last_source_copy_is_visible_even_without_exclusive_nars(self):
+        middle = self.ids[1]
+        source = self.repo.records[middle]
+        source.update(project="fixture", entry={"revision": "head", "profile": "sample"},
+                      sources={"flake.nix": [21, "digest", False]})
+        preview = storage.selection(self.repo.records, middle)
+        self.assertEqual(preview["nar_bytes"], 0)
+        self.assertTrue(preview["last_source_copy"])
+        self.assertEqual(preview["source_bytes"], 21)
+        self.repo.records["4" * 64] = source
+        self.assertFalse(storage.selection(self.repo.records, middle)["last_source_copy"])
+
+    def test_replica_preview_counts_missing_encodings_once(self):
+        for row in self.repo.records.values():
+            for obj in row["objects"].values():
+                obj["file_hash"] = obj["hash"]
+        received = {"5" * 64: self.repo.records[self.ids[0]]}
+        estimate = storage.estimate_copy(self.repo.records, received)
+        self.assertEqual(estimate, dict(snapshots=2, payloads=2, encoded_bytes=140))
+
+    def test_creating_host_can_finish_without_promoting_cleanup_rights(self):
+        self.state.update(authority=False, created_here=True)
+        storage.commit(self.repo, self.state, "test")
+        with patch.object(storage, "finish_backup") as finish:
+            result = self.call("finish_backup", snapshot=self.ids[0], confirm=self.ids[0])
+            finish.assert_called_once()
+            self.assertTrue(result["can_finish"])
+            self.assertFalse(result["authority"])
+        with self.assertRaises(cache.Refused):
+            self.call("plan", snapshot=self.ids[0])
+        self.state["root"] = "/missing"
+        storage.commit(self.repo, self.state, "moved")
+        with self.assertRaises(cache.Refused):
+            self.call("finish_backup", snapshot=self.ids[0], confirm=self.ids[0])
+
+    def test_swap_during_init_and_incomplete_reindex_never_create_authority(self):
+        storage.state_file(self.repo).unlink()
+        request = dict(repository=str(self.root), action="init", local_authority=True)
+        with patch.object(vault, "handle", return_value={"repository_id": self.copy.id}):
+            with self.assertRaises(cache.Refused):
+                storage.vault_request(request)
+        result = dict(repository_id=self.repo.id, reindexed=0, snapshots=[])
+        with patch.object(vault, "handle", return_value=result):
+            with self.assertRaises(cache.Refused):
+                storage.vault_request(dict(request, action="reindex"))
+        self.assertFalse(storage.state_file(self.repo).exists())
+
     def test_middle_version_has_no_unique_object(self):
         first, middle, _ = self.ids
         plan = self.call("plan", snapshot=first)["plan"]
