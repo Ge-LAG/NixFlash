@@ -35,6 +35,13 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Local build history, including operations started from the desktop.
+    Jobs {
+        /// Only display the requested operation.
+        id: Option<String>,
+    },
+    /// Request cancellation of one active operation.
+    Cancel { id: String },
     /// Construire un profil SD ARM64 d'un clone local, après confirmation.
     Pi {
         project: PathBuf,
@@ -486,6 +493,18 @@ fn demo(output: &Path) -> Result<DemoOutput> {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
+        Commands::Jobs { id } => {
+            let jobs = nixflash_core::jobs::Registry::local()?.history()?;
+            if let Some(id) = id {
+                print_json(&jobs.iter().find(|job| job.id == id).ok_or(AppError::Input)?)
+            } else {
+                print_json(&jobs)
+            }
+        }
+        Commands::Cancel { id } => {
+            nixflash_core::jobs::Registry::local()?.cancel(&id)?;
+            print_json(&serde_json::json!({"requested": id}))
+        }
         Commands::Pi {
             project,
             profile,
@@ -545,7 +564,7 @@ fn run(cli: Cli) -> Result<()> {
                 let builder = nix_program
                     .map(NixBuilder::with_program)
                     .unwrap_or_default();
-                dashboard.run(builder, &request, &output)?
+                dashboard.run(builder, &request, &output, false)?
             };
             print_json(&ExportOutput {
                 manifest: exported.manifest,

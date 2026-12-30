@@ -5,6 +5,7 @@ mod error;
 mod export;
 mod host;
 pub mod imager;
+pub mod jobs;
 pub mod monitor;
 mod power;
 mod project;

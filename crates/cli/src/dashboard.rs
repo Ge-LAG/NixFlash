@@ -1,12 +1,13 @@
 use super::Result;
 use clap::Args;
 use nixflash_core::{
+    jobs::Registry,
     monitor::{BuildMonitor, BuildStatus, Outcome, Phase},
     BuildRequest, CoreError, ExportedImage, NixBuilder,
 };
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
-use std::sync::{atomic::AtomicBool, mpsc};
+use std::sync::mpsc;
 use std::time::Duration;
 
 #[derive(Debug, Args, Default)]
@@ -118,8 +119,16 @@ impl Options {
         builder: NixBuilder,
         request: &BuildRequest,
         destination: &Path,
+        archive: bool,
     ) -> Result<ExportedImage> {
         nixflash_core::validate_consent(&request.snapshot, &request.consent)?;
+        let registry = Registry::local()?;
+        let worker = registry.begin(request, &builder).inspect_err(|error| {
+            if matches!(error, CoreError::Io(e) if e.kind() == io::ErrorKind::WouldBlock) {
+                eprintln!("Opération déjà active • nixflash jobs");
+            }
+        })?;
+        eprintln!("NixFlash • {}", worker.current().id);
         let job = BuildMonitor::new(self.eco);
         let terminal = io::stderr().is_terminal();
         let interactive = terminal && std::env::var("TERM").is_ok_and(|v| v != "dumb");
@@ -147,7 +156,7 @@ impl Options {
                     }
                 });
             }
-            let result = job.run(builder, request, destination, &AtomicBool::new(false));
+            let result = worker.run(&job, builder, request, destination, archive);
             let _ = stop.send(());
             result
         });

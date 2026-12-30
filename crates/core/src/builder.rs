@@ -77,6 +77,10 @@ impl NixBuilder {
         }
     }
 
+    pub(crate) fn incremental(&self) -> bool {
+        self.system_root.is_some()
+    }
+
     /// Use a separate activity snapshot for each concurrent build.
     pub fn with_activity(mut self, activity: SharedActivity) -> Self {
         self.activity = Some(activity);
