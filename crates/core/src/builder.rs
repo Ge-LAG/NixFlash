@@ -286,7 +286,25 @@ fn run_cancellable(
 pub struct BuildPlan {
     pub derivations_to_build: Option<u64>,
     pub paths_to_fetch: Option<u64>,
+    /// Rounded transfer estimate supplied by Nix. Never the unpacked volume.
+    pub download_bytes: Option<u64>,
     pub local_outputs_of_two: Option<usize>,
+}
+
+fn transfer_bytes(header: &str) -> Option<u64> {
+    let count = header.split_once(" fetched (")?.1.split_once(" download")?.0;
+    let (n, unit) = count.split_once(' ')?;
+    let factor = match unit {
+        "B" | "bytes" => 1,
+        "KiB" => 1024,
+        "MiB" => 1024 * 1024,
+        "GiB" => 1024 * 1024 * 1024,
+        _ => return None,
+    };
+    let bytes = n.parse::<f64>().ok()? * f64::from(factor);
+    (0.0..u64::MAX as f64)
+        .contains(&bytes)
+        .then(|| bytes.round() as u64)
 }
 
 impl BuildPlan {
@@ -297,6 +315,7 @@ impl BuildPlan {
                 plan.derivations_to_build = Some(1);
             } else if line.starts_with("this path will be fetched (") {
                 plan.paths_to_fetch = Some(1);
+                plan.download_bytes = transfer_bytes(line);
             } else if let Some((number, detail)) =
                 line.strip_prefix("these ").and_then(|s| s.split_once(' '))
             {
@@ -304,6 +323,7 @@ impl BuildPlan {
                     plan.derivations_to_build = number.parse().ok();
                 } else if detail.starts_with("paths will be fetched (") {
                     plan.paths_to_fetch = number.parse().ok();
+                    plan.download_bytes = transfer_bytes(line);
                 }
             }
         }
@@ -559,6 +579,17 @@ mod tests {
     use super::*;
     use crate::inspect_project;
     use crate::project::tests::fixture;
+
+    #[test]
+    fn plan_keeps_transfer_separate_from_unpacked_bytes() {
+        let header = b"these 4 paths will be fetched (2.50 MiB download, 6 MiB unpacked):";
+        let plan = BuildPlan::parse(b"", header).unwrap();
+        assert_eq!(plan.download_bytes, Some(2_621_440));
+        assert_eq!(plan.paths_to_fetch, Some(4));
+        assert_eq!(plan.derivations_to_build, None);
+        assert_eq!(transfer_bytes(" fetched (NaN B download"), None);
+        assert_eq!(transfer_bytes(" fetched (2 MB download"), None);
+    }
 
     #[test]
     fn sd_image_requires_one_unambiguous_regular_file() {
