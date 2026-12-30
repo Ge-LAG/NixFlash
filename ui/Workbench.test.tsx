@@ -1,0 +1,230 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { invoke } from '@tauri-apps/api/core';
+import App from './App';
+import { languageKey, readRecents, recentsKey, remember, resolveLanguage } from './preferences';
+import { TauriService } from './services/tauri';
+import { desktopCommand, type Job } from './services/desktop';
+import { DemoService } from './services/demo';
+import type { ImageManifest, ProjectSnapshot } from './contracts';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+
+const root = '/fixture/Mon projet été';
+const project: ProjectSnapshot = {
+  name: 'Fiction', revision: 'a'.repeat(40), lock_sha256: 'b'.repeat(64), has_lock: true,
+  has_flake: true, dirty: false,
+  profiles: [{
+    id: 'pi5', name: 'Fixture board', description: 'Fixture', encoding: 'zstd',
+    architecture: 'aarch64', kind: 'sd_card', target_attribute: 'packages.aarch64-linux.sd',
+  }],
+};
+const job: Job = {
+  id: 'job-123', state: 'running', path: root, profile: 'pi5', revision: project.revision,
+  lock_sha256: project.lock_sha256, started: 100, status: null, manifest: null, location: null,
+  error: null, events: [{ elapsed: 0, phase: 'preparing' }], archive: null, incremental: false,
+};
+const image: ImageManifest = {
+  format_version: 1, profile_id: 'pi5', profile_name: 'Fixture board', profile_kind: 'sd_card',
+  architecture: 'aarch64', encoding: 'zstd', target_attribute: 'packages.aarch64-linux.sd',
+  source_revision: project.revision, lock_sha256: project.lock_sha256, builder: 'nix',
+  nix_version: 'fixture', size_bytes: 4096, sha256: 'd'.repeat(64),
+};
+
+function runtime() {
+  const state = {
+    locale: 'fr_CA.UTF-8', project, picked: root as string | null, jobs: [] as Job[],
+    missing: false, rejectPlan: false,
+  };
+  const calls: { action: string; args: unknown }[] = [];
+  vi.mocked(invoke).mockImplementation(async (name, payload) => {
+    if (name === 'list_profiles') return project.profiles;
+    if (name === 'cache_action') return JSON.stringify({ entries: [] });
+    if (name !== 'desktop_action') throw new Error(String(name));
+    const { action, args } = payload as { action: string; args: unknown };
+    calls.push({ action, args });
+    switch (action) {
+      case 'locale': return state.locale;
+      case 'diagnostics': return [{ id: 'git', level: 'ok', value: '2' }];
+      case 'source':
+        if (state.missing) throw 'invalid_input';
+        return { path: root, branch: 'main', project: state.project };
+      case 'picker': return state.picked;
+      case 'history': return state.jobs;
+      case 'plan':
+        if (state.rejectPlan) throw 'consent_required';
+        return { local_outputs_of_two: 1, paths_to_fetch: null, derivations_to_build: 27, download_bytes: null };
+      case 'start': state.jobs = [job]; return job;
+      case 'cancel': state.jobs = [{ ...job, state: 'cancelled' }]; return null;
+      case 'git_preview': return { target: 'e'.repeat(40), branch: 'main', changes: 'flake.lock | 2 +-' };
+      case 'git_apply': state.project = { ...project, revision: 'e'.repeat(40) }; return null;
+      case 'verify': return { manifest: image, location: { image_path: '/out/card.img', manifest_path: '/out/card.json' } };
+      case 'imager': return null;
+      default: throw new Error('unexpected command');
+    }
+  });
+  const mount = () => render(<App service={new TauriService(desktopCommand)} />);
+  return { mount, state, calls };
+}
+
+const button = (name: RegExp | string) => screen.getByRole('button', { name });
+const click = (name: RegExp | string) => fireEvent.click(button(name));
+const path = () => screen.getByRole('textbox');
+const inspect = async () => {
+  fireEvent.change(path(), { target: { value: root + '/folder' } });
+  click('Inspecter le projet');
+  const approval = await screen.findByRole('checkbox');
+  expect(path()).toHaveValue(root);
+  expect(approval).not.toBeChecked();
+  fireEvent.click(approval);
+};
+const prepare = async () => {
+  await inspect();
+  click('Profils compatibles');
+  fireEvent.click(await screen.findByRole('button', { name: /Continuer/ }));
+  click(/Fixture board/);
+  click(/Continuer/);
+};
+
+describe('Local desktop workflow', () => {
+  it('handles regional locales, unsupported locales, manual overrides and system reset', async () => {
+    expect(resolveLanguage('system', 'fr-CA')).toBe('fr');
+    expect(resolveLanguage('system', 'fr_FR.UTF-8')).toBe('fr');
+    expect(resolveLanguage('system', 'en-AU')).toBe('en');
+    expect(resolveLanguage('system', 'pt-BR')).toBe('en');
+    const { mount } = runtime();
+    const first = mount();
+    click('English');
+    expect(localStorage.getItem(languageKey)).toBe('en');
+    first.unmount();
+    mount();
+    click('Settings');
+    fireEvent.change(screen.getByLabelText('App language'), { target: { value: 'system' } });
+    expect(await screen.findByText('Apparence')).toBeVisible();
+    expect(localStorage.getItem(languageKey)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Apparence'), { target: { value: 'dark' } });
+    expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('does not inspect on picker selection and invalidates a prior approval only on selection', async () => {
+    const { state, mount, calls } = runtime();
+    mount();
+    click('Choisir un dossier');
+    await waitFor(() => expect(path()).toHaveValue(root));
+    expect(calls.some(item => item.action === 'source')).toBe(false);
+    await inspect();
+    state.picked = null;
+    click('Choisir un dossier');
+    await waitFor(() => expect(button('Choisir un dossier')).toBeEnabled());
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    state.picked = root + ' 2';
+    click('Choisir un dossier');
+    await waitFor(() => expect(path()).toHaveValue(state.picked));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(calls.filter(item => item.action === 'source')).toHaveLength(1);
+    expect(calls.some(item => ['plan', 'start', 'git_preview'].includes(item.action))).toBe(false);
+  });
+
+  it('keeps canonical roots once, detects changes and forgets a missing project', async () => {
+    const { state, mount } = runtime();
+    const first = mount();
+    await inspect();
+    expect(readRecents()[0].path).toBe(root);
+    expect(localStorage.getItem(recentsKey)).not.toContain('accepted');
+    first.unmount();
+    state.project = { ...project, lock_sha256: 'c'.repeat(64) };
+    mount();
+    click(/Rouvrir le dernier projet/);
+    await screen.findByText(/depuis la dernière inspection/);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(readRecents()).toHaveLength(1);
+    state.missing = true;
+    click(/Rouvrir le dernier projet/);
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    click('Oublier');
+    expect(readRecents()).toHaveLength(0);
+    const original = remember(remember([], '/old', project), '/recent', project);
+    expect(remember(original, '/new', project, '/old').map(entry => entry.path)).toEqual(['/new', '/recent']);
+  });
+
+  it('leaves demo projects out of the local list', async () => {
+    render(<App service={new DemoService()} />);
+    click('Inspecter le projet');
+    await screen.findByRole('checkbox');
+    expect(readRecents()).toEqual([]);
+  });
+
+  it('requires explicit fast-forward confirmation and clears approval on update', async () => {
+    const { mount, calls } = runtime();
+    mount();
+    await inspect();
+    fireEvent.click(screen.getByText('Actualiser le projet Git'));
+    click('Rechercher les changements');
+    await screen.findByText(/flake.lock \|/);
+    expect(calls.some(item => item.action === 'git_apply')).toBe(false);
+    click('Confirmer la mise à jour sans fusion');
+    await screen.findByText(/depuis la dernière inspection/);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(calls.find(item => item.action === 'git_apply')?.args).toMatchObject({
+      branch: 'main', target: 'e'.repeat(40), revision: project.revision, lock_sha256: project.lock_sha256,
+    });
+  });
+
+  it('previews separately, starts a shared job, follows it after reopening and targets cancellation', async () => {
+    const { mount, calls } = runtime();
+    const first = mount();
+    await prepare();
+    click('Prévoir la construction');
+    await screen.findByText('27');
+    expect(screen.getByText('Inconnu')).toBeVisible();
+    expect(calls.some(item => item.action === 'start')).toBe(false);
+    click('Construire et exporter');
+    await screen.findByText('Opérations');
+    click('English');
+    expect(button('Cancel build')).toBeEnabled();
+    first.unmount();
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Follow build/ }));
+    click('Cancel build');
+    expect(calls.some(item => item.action === 'cancel')).toBe(false);
+    click('Confirm stop');
+    await waitFor(() => expect(calls).toContainEqual({ action: 'cancel', args: { id: job.id } }));
+  });
+
+  it('offers to follow a CLI build instead of starting the same target again', async () => {
+    const { mount, calls, state } = runtime();
+    state.jobs = [job];
+    mount();
+    await prepare();
+    expect(screen.queryByRole('button', { name: 'Construire et exporter' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Suivre la construction/ }).length).toBeGreaterThan(0);
+    expect(calls.some(item => item.action === 'start')).toBe(false);
+  });
+
+  it('withdraws consent when the backend detects a concurrent source change', async () => {
+    const { mount, state } = runtime();
+    state.rejectPlan = true;
+    mount();
+    await prepare();
+    click('Prévoir la construction');
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(button('Inspecter le projet')).toBeEnabled();
+  });
+
+  it('requires a separate digest before handing an external export to Imager', async () => {
+    const { mount, state, calls } = runtime();
+    state.picked = '/out/card.json';
+    mount();
+    click('Images');
+    click('Ouvrir un export');
+    await screen.findByText(/Image vérifiée/);
+    expect(button('Ouvrir Raspberry Pi Imager')).toBeDisabled();
+    fireEvent.change(path(), { target: { value: image.sha256 } });
+    click('Ouvrir Raspberry Pi Imager');
+    await screen.findByText(/Aucune écriture ni vérification/);
+    expect(calls.find(item => item.action === 'imager')?.args).toEqual({
+      file: '/out/card.json', expected: image, trusted_sha256: image.sha256,
+    });
+  });
+});

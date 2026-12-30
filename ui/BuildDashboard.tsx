@@ -61,7 +61,7 @@ function Elapsed({ seconds }: { seconds?: number }) {
   return <time role="timer" dateTime={'PT' + elapsed + 'S'}>{parts.map(v => String(v).padStart(2, '0')).join(':')}</time>;
 }
 
-function Activity({ activity, language }: { activity: BuildStatus['activity']; language: Language }) {
+export function Activity({ activity, language }: { activity: BuildStatus['activity']; language: Language }) {
   const { building, downloading, built, expected, component } = activity;
   const t = (key: MessageKey) => translate(language, key);
   const total = expected && expected >= built ? expected : null;
@@ -69,9 +69,9 @@ function Activity({ activity, language }: { activity: BuildStatus['activity']; l
   return <>
     {component && <p>{t('component')} <code>{component}</code></p>}
     <dl className="build-grid">
-      <div><dt>{t('activeBuilds')}</dt><dd>{building}</dd></div>
-      <div><dt>{t('downloads')}</dt><dd>{downloading}</dd></div>
-      <div><dt>{t('built')}</dt><dd>{built}{total !== null && ' / ' + total}</dd></div>
+      <div><dt>{t('activeBuilds')}</dt><dd>{building.toLocaleString(language)}</dd></div>
+      <div><dt>{t('downloads')}</dt><dd>{downloading.toLocaleString(language)}</dd></div>
+      <div><dt>{t('built')}</dt><dd>{built.toLocaleString(language)}{total !== null && ' / ' + total.toLocaleString(language)}</dd></div>
     </dl>
     {total !== null && <>
       <progress value={built} max={total} aria-label={t('built')} aria-describedby="estimate-help" />
@@ -80,7 +80,7 @@ function Activity({ activity, language }: { activity: BuildStatus['activity']; l
   </>;
 }
 
-function Host({ status, language }: { status: BuildStatus; language: Language }) {
+export function Host({ status, language }: { status: BuildStatus; language: Language }) {
   const t = (key: MessageKey) => translate(language, key);
   const { host, profile } = status;
   const energy = profile === 'power-saver' ? t('saver') : profile === 'balanced' ? t('balanced')
@@ -99,6 +99,12 @@ function Host({ status, language }: { status: BuildStatus; language: Language })
       <div><dt>{t('temperature')}</dt><dd>{metric(host.temperature_c, '°C')}</dd></div>
       <div><dt>{t('memory')}</dt><dd>{host.memory_used_bytes === null ? <small>{t('unknown')}</small>
         : gib(host.memory_used_bytes) + (host.memory_total_bytes ? ' / ' + gib(host.memory_total_bytes) : '') + ' ' + t('gib')}</dd></div>
+      {host.disk_free_bytes != null &&
+        <div><dt>{language === 'fr' ? 'Disque libre' : 'Free disk'}</dt><dd>{gib(host.disk_free_bytes)} {t('gib')}</dd></div>}
+      {host.network_rx_bps != null && host.network_tx_bps != null &&
+        <div><dt>{language === 'fr' ? 'Réseau reçu / envoyé' : 'Network in / out'}</dt>
+          <dd>{number.format(host.network_rx_bps / 1024)} / {number.format(host.network_tx_bps / 1024)} {language === 'fr' ? 'Kio/s' : 'KiB/s'}</dd>
+        </div>}
       {host.power_source === 'amdgpu' && host.power_w !== null &&
         <div><dt>{t('amdPower')}</dt><dd>{metric(host.power_w, 'W')}</dd></div>}
     </dl>

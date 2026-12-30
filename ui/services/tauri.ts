@@ -1,3 +1,4 @@
+import { desktopCommand, type DesktopCommand } from './desktop';
 import { invoke } from '@tauri-apps/api/core';
 import type { BuildStatus, DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
 import type { CacheRequest, CopyReport, ExportLocation, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './types';
@@ -22,6 +23,16 @@ function diagnostic(value: unknown): DiagnosticReport {
 
 export class TauriService implements NixFlashService {
   readonly mode = 'tauri' as const;
+  constructor(readonly desktop?: DesktopCommand) {}
+
+  pickPath(kind: 'folder' | 'file', title: string) {
+    return (this.desktop ?? desktopCommand)('picker', { kind, title });
+  }
+
+  async openFolder(path: string) {
+    await (this.desktop ?? desktopCommand)('open', { path });
+  }
+
   private lastError: DiagnosticReport = { phase: 'inspection', code: 'invalid_project', action: 'select_valid_project', architecture: null, target_attribute: null };
 
   private async call<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {

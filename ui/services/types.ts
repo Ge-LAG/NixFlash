@@ -1,3 +1,4 @@
+import type { DesktopCommand } from './desktop';
 import type { BuildStatus, DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
 
 export type DeviceKind = 'virtual_file' | 'usb' | 'sd' | 'unknown';
@@ -85,7 +86,8 @@ export interface CacheRequest {
   revision: string;
   lock_sha256: string;
   accepted: boolean;
-  action: 'list' | 'inspect_manifest' | 'probe' | 'protect' | 'release' | 'pin' | 'archive' | 'verify' | 'restore';
+  action: 'list' | 'inspect_manifest' | 'probe' | 'protect' | 'release' | 'pin' | 'archive' | 'verify' | 'restore' | 'compare' | 'check_key' | 'restore_key' | 'progress' | 'restore_admin';
+  target?: string;
   profile: string;
   id: string;
   file: string;
@@ -93,6 +95,9 @@ export interface CacheRequest {
 }
 
 export interface NixFlashService {
+  readonly desktop?: DesktopCommand;
+  pickPath?(kind: 'folder' | 'file', title: string): Promise<string | null>;
+  openFolder?(path: string): Promise<void>;
   cacheAction?(request: CacheRequest): Promise<string>;
   readonly mode: 'demo' | 'tauri';
   inspectProject(path: string): Promise<ProjectSnapshot>;
