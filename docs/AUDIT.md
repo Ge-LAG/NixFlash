@@ -18,7 +18,7 @@ Review starting point: PR no. 1 at revision `968a058`. The results of the [first
 
 ## Scope of the evidence
 
-- `verify` checks formatting, Clippy warnings, Rust tests, typing, React tests, frontend build and roadmap consistency.
+- `verify` checks the current history for secrets and the index for ignored files. [Local publication checks](../CONTRIBUTING.md#check-for-private-data-before-publishing) describe the same Gitleaks rules and disposable test cases. The job also checks Clippy warnings, Rust tests, typing, React tests, frontend build and roadmap consistency.
 - `linux` checks Tauri code with Linux libraries and then runs a minimal local Nix derivation on a disposable machine. This derivation reads a module and produces a non-bootable file with no remote dependency. The Nix configuration for this test is reserved for that disposable machine.
 - The handoff's partitioning checks cover an MBR table with a FAT partition followed by a Linux partition. They certify neither firmware nor Pi booting. Other layouts remain exportable.
 - The fingerprint protects consistency between the build and handoff to Imager. The external software then opens the file by path. Keep it in a private folder and avoid modifications during copying. The handoff replaces neither Imager's verification nor an independent backup.

@@ -41,3 +41,40 @@ __pycache__/
 # Private archive and recovery material
 *.nfc
 *.agekey
+
+# Image exports, copies, compressed media and recovery metadata.
+# Export names use the first twelve lowercase hexadecimal SHA-256 digits.
+*.iso.zst
+*.nfi
+*.rpi-imager-manifest
+nixflash-report-*.json
+*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+**/copy-????????/*.json
+**/restored-????????/image.json
+**/gc-*/system
+.nixflash-import-*/
+
+# Source restores and generated replica folders use a 16-digit ID prefix.
+nixflash-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-sources/
+nixflash-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]/
+
+# NixFlash state, including a copied data directory outside the home tree.
+**/.config/nixflash/
+**/.local/share/nixflash/
+**/.cache/nixflash/
+cache-v1/
+images-v1/
+jobs-v1/
+storage-v1/
+activity-v1/
+usb-v1/
+vault-work-v1/
+key-id
+*.agekey.*
+*.agekey~
+*.p12
+*.pfx
+.git-credentials
+.netrc
+gitleaks-report.json
+gitleaks-report.sarif

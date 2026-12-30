@@ -1,0 +1,20 @@
+title = "NixFlash public source checks"
+
+# Retain the upstream rules, including age and common private key formats.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "nixflash-archive-auth"
+description = "NixFlash recovery file authentication material"
+regex = '''nixflash-auth-v1[ \t]+([a-f0-9]{64})\b'''
+secretGroup = 1
+keywords = ["nixflash-auth-v1"]
+
+[[rules]]
+id = "nixflash-signing-key"
+description = "NixFlash private cache signing material"
+# The public signing key has a shorter, 44-character payload.
+regex = '''nixflash-[a-f0-9]{24}:([A-Za-z0-9+/]{64,}={0,2})'''
+secretGroup = 1
+keywords = ["nixflash-"]

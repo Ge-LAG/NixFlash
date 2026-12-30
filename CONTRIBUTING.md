@@ -22,6 +22,31 @@ If your distribution names the interpreter `python3`, substitute that command th
 
 Do not attach identifying configurations, secrets or media images to public contributions. For reports, describe the symptoms and use fictional values. This repository's comments, tickets and files are public, including [Retours-PO.md](Retours-PO.md).
 
+## Check for private data before publishing
+
+Keep actual projects, local state, recovery keys, media, export manifests and reports outside this clone. Use synthetic profiles and generic hardware descriptions in examples. Ignore rules help with new files. They cannot remove an existing commit.
+
+With Git and the Gitleaks CLI installed, check the index after staging and the current branch's complete history before pushing. The scanner runs locally. These tools are optional for desktop users.
+
+```bash
+bash scripts/check-secrets.sh --staged
+bash scripts/check-secrets.sh --history
+```
+
+On NixOS you can also run `nix shell nixpkgs#gitleaks --command bash scripts/check-secrets.sh --staged` with flakes enabled. Use a full clone for the history check. Both modes also reject tracked paths covered by this repository's ignore rules, including files added with `git add -f`.
+
+On pushes and pull requests the existing Ubuntu `verify` job runs the history check with Gitleaks CLI 8.30.1, verified by SHA-256. It combines upstream rules with NixFlash archive authentication and private signing key patterns. The job suppresses raw findings, uploads no scan report and requires no license key. Run `python3 -IB tests/privacy_scan.py -v` to exercise the checks in disposable repositories.
+
+CI runs **after** publication. Review paths, patches, commit messages and screenshots yourself. If a check fails, inspect the following output only in a private terminal. Redaction can still leave identifying context.
+
+```bash
+git ls-files --cached --ignored --exclude-per-directory=.gitignore
+gitleaks git --config=.gitleaks.toml --ignore-gitleaks-allow --redact=100 --verbose --staged .
+gitleaks git --config=.gitleaks.toml --ignore-gitleaks-allow --redact=100 --verbose --log-opts='--full-history -m --no-renames --no-ext-diff --no-textconv --diff-filter=AMT HEAD' .
+```
+
+Remove sensitive material from pending changes before pushing. If a credential was published, revoke or rotate it immediately and notify the maintainer privately. Never post raw findings in an issue.
+
 <a id="pour-la-maintenance"></a>
 
 ## Maintenance

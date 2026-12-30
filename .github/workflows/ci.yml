@@ -27,6 +27,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Reuse this runner and its full Git checkout. No extra job or artifact.
+      - name: Scan the checked-out history for secrets with Gitleaks CLI
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools=$(mktemp -d "$RUNNER_TEMP/nixflash-check.XXXXXXXX")
+          trap 'rm -rf -- "$tools"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --connect-timeout 10 --max-time 60 --retry 2 \
+            'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' \
+            --output "$tools/scanner.tar.gz"
+          sha256='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+          printf '%s  %s\n' "$sha256" "$tools/scanner.tar.gz" | sha256sum --check --strict -
+          tar --extract --gzip --no-same-owner --file="$tools/scanner.tar.gz" --directory="$tools" gitleaks
+          export PATH="$tools:$PATH"
+          bash scripts/check-secrets.sh --history
+          python3 -IB tests/privacy_scan.py -v
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -83,6 +101,7 @@ jobs:
       - name: Diff hygiene
         if: ${{ !cancelled() }}
         run: |
+          bash -n scripts/check-secrets.sh
           bash -n scripts/pi.sh
           bash -n scripts/cache.sh
           bash -n scripts/desktop.sh
