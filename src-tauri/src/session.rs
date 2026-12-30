@@ -362,12 +362,13 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
             let _lease = Registry::local()
                 .and_then(|store| store.exclusive())
                 .map_err(problem)?;
-            let path = update::github::import(&parent, url, branch).map_err(|error| match error {
-                CoreError::DestinationExists => "github_exists".into(),
-                CoreError::BuilderUnavailable(_) => "github_access".into(),
-                CoreError::Io(e) => problem(e),
-                _ => "github_project".into(),
-            })?;
+            let path =
+                update::github::import(&parent, url, branch).map_err(|error| match error {
+                    CoreError::DestinationExists => "github_exists".into(),
+                    CoreError::BuilderUnavailable(_) => "github_access".into(),
+                    CoreError::Io(e) => problem(e),
+                    _ => "github_project".into(),
+                })?;
             Ok(json!(path))
         }
         "plan" => plan(&args),

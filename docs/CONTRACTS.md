@@ -6,6 +6,10 @@ The shared Rust types in `nixflash-core` and `nixflash-device` and their TypeScr
 
 <a id="responsabilités"></a>
 
+## Project catalogue
+
+A [system repository](PROFILES.md) owns its entire profile list. The frontend discards the previous selection and approval when switching sources. It rejects a repeated ID, unknown entry or changed field in discovery. The native builder reopens the source and resolves the selected ID against the approved revision and lock before using the committed files. The demonstration catalogue is isolated.
+
 ## Responsibilities
 
 - `crates/core`: inspection without evaluation, consent, declared profiles, Nix or synthetic build, atomic export, SHA-256 manifest and diagnostic based on an allowlist of fields.

@@ -205,8 +205,8 @@ export function Help({ language }: { language: Language }) {
   return <section className="section">
     <h2>{l('Aide hors ligne', 'Offline help')}</h2>
     <ol className="nf-guide">
-      <li>{l('Choisissez un clone local de confiance. Inspectez la révision et le verrou avant d’autoriser l’évaluation.',
-        'Choose a trusted local clone. Inspect its revision and lock before allowing evaluation.')}</li>
+      <li>{l('Ouvrez un clone local ou importez une branche GitHub. Consultez les profils déclarés dans nixflash.toml, la révision et le verrou avant d’autoriser l’évaluation.',
+        'Open a local clone or import a GitHub branch. Check the profiles declared in nixflash.toml, the revision and the lock before allowing evaluation.')}</li>
       <li>{l('Choisissez le profil de votre machine. Consultez la prévision puis lancez la construction.',
         'Choose the profile for your machine. Preview the work, then start the build.')}</li>
       <li>{l('Pour un PC UEFI x86-64, ouvrez l’ISO construite dans Images, choisissez Préparer une clé USB et contrôlez le modèle et la capacité avant de confirmer l’effacement.',

@@ -45,7 +45,7 @@ The mockup and the trust study unblock the first selector. The inventory and bui
 
 ## Defer until after the local workflows
 
-- Public or private remote import with temporary access, without storing credentials in the project.
+- Extend [GitHub branch import](docs/PROFILES.md) to additional hosting providers and temporary access mechanisms. The desktop currently supports public HTTPS and SSH through an existing agent.
 - Assisted conversion of a conventional NixOS configuration and inspection of hardware dependencies.
 - Encrypted disks, recovery, installation alongside another system, and remote deployment.
 - Windows host with a Linux builder, followed by other architectures after investigating privileges and drivers.

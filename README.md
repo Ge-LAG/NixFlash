@@ -2,6 +2,8 @@
 
 Build a NixOS image from a trusted Git project, verify the exported files and keep a recoverable copy. NixFlash includes a desktop application for NixOS and a command-line interface for the same account.
 
+**Your repository defines the profiles.** Open a local Git clone or import a branch from GitHub. NixFlash reads the selected commit's `nixflash.toml` and uses the image outputs declared by that project. The samples stay in demonstration mode. See [Connect a project and declare profiles](docs/PROFILES.md).
+
 **PC installation media.** Build a hybrid NixOS x86-64 ISO, inspect a removable USB flash drive and explicitly confirm erasure. The [USB workflow](docs/USB.md) uses the desktop's system authorization dialog and reads the written area back before reporting success. Physical hardware qualification is pending. Installing the OS on the PC remains a separate decision in the booted installer.
 
 **Raspberry Pi.** NixFlash hands a verified ARM64 SD image to Raspberry Pi Imager. Imager handles device selection, erasure and verification. NixFlash cannot observe that copy or a successful boot. The sample project and virtual commands always use disposable files.
@@ -10,7 +12,7 @@ Build a NixOS image from a trusted Git project, verify the exported files and ke
 
 1. [Install NixFlash on NixOS](docs/INSTALL.md) once. Search for **NixFlash** in the KDE application launcher and open it as your regular user. You can pin the same launcher for next time.
 2. Open **History** first if you already started a build. Select **Follow build** when available. For a first look without a project, choose **Try sample data**. The sample image cannot boot.
-3. For a real build, open **Project**, choose the folder of your **system configuration** and select **Inspect project**. It needs a clean Git revision containing `flake.nix`, `flake.lock`, `nixflash.toml` and the required modules. Inspection reads local files without running Nix.
+3. For a real build, open **Project**. Choose **Local folder** and **Inspect project**, or **From GitHub** and **Clone and inspect**. It needs a clean Git revision containing `flake.nix`, `flake.lock`, `nixflash.toml` and the required modules. Inspection reads local files without running Nix.
 4. Review the revision, lock and prerequisites. Only approve code you trust. Choose **Compatible profiles**, select the intended machine, then **Continue**. Check the destination and free space. On supported profiles, **Preview build** estimates the work before you select **Build and export**.
 5. Follow the build in **History**. At completion, select **Verify and open image**. Keep the image and its matching JSON manifest together. You can stop here without connecting a device.
 6. For a compatible PC ISO, select **Prepare USB drive** in **Images**. Disconnect backup disks first. Review the model, capacity and serial suffix, then follow the [USB guide](docs/USB.md).

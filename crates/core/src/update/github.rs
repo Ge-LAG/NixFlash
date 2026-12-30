@@ -29,7 +29,9 @@ impl<'a> Repo<'a> {
             || owner.len() > 39
             || owner.starts_with('-')
             || owner.ends_with('-')
-            || !owner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            || !owner
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
             || name.is_empty()
             || name.len() > 100
             || matches!(name, "." | "..")
@@ -247,7 +249,15 @@ mod tests {
         ] {
             assert!(canonical(url).is_none());
         }
-        for branch in ["-f", "HEAD", "refs/tags/v1", "a..b", "a//b", "a.lock", "x:y"] {
+        for branch in [
+            "-f",
+            "HEAD",
+            "refs/tags/v1",
+            "a..b",
+            "a//b",
+            "a.lock",
+            "x:y",
+        ] {
             assert!(!branch_ok(branch));
         }
     }

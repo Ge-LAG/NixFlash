@@ -19,7 +19,7 @@ encoding = "raw"
 target_attribute = "packages.x86_64-linux.installer"
 ```
 
-Expose `config.system.build.isoImage` as that package. Import the NixOS installation CD module, enable both `isoImage.makeUsbBootable` and `isoImage.makeEfiBootable` and disable `isoImage.compressImage`. The output must provide a single regular `iso/*.iso` or a regular ISO output. Symlinks and ambiguous candidates are refused. Keep private keys, paid license files, local disk identifiers and personal data off the medium.
+The [project declaration](PROFILES.md) supplies the ID, display name and output. For example, another repository can choose `packages.x86_64-linux.rescue.live` instead. Expose `config.system.build.isoImage` as the selected package. Import the NixOS installation CD module, enable both `isoImage.makeUsbBootable` and `isoImage.makeEfiBootable` and disable `isoImage.compressImage`. The output must provide a single regular `iso/*.iso` or a regular ISO output. Symlinks and ambiguous candidates are refused. Keep private keys, paid license files, local disk identifiers and personal data off the medium.
 
 1. Select the reviewed project and the installer profile. Preview the build. NixFlash requests the installation image alone. Normal Nix store reuse applies. The Pi system protection and archive switches stay off.
 2. Build to a private directory outside the clone. In **History**, choose **Verify and open image**, or open the ISO or corresponding JSON in **Images**. Retain the pair. For an export outside local history, check the exact SHA-256 with a trusted, independent record.

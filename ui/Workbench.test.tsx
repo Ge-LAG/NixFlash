@@ -111,6 +111,10 @@ describe('Local desktop workflow', () => {
     await screen.findByText(url);
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(path()).toHaveValue('/work/music');
+    fireEvent.click(screen.getByText('Détails de la source'));
+    const declared = screen.getByRole('list', { name: 'Profils déclarés dans le dépôt' });
+    expect(declared).toHaveTextContent(project.profiles[0].target_attribute);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(calls.find(c => c.action === 'github_import')?.args).toEqual({ url, branch: 'feature/live', parent: '/work' });
     expect(calls.filter(c => c.action === 'source').map(c => c.args)).toContainEqual({ path: '/work/music' });
     expect(calls.some(c => ['start', 'plan', 'git_preview'].includes(c.action))).toBe(false);

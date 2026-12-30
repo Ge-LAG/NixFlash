@@ -545,6 +545,12 @@ export default function App({ service: initialService = defaultService }: AppPro
               <code className="path">Git · {project.revision}</code>
               <code className="path">flake.lock · {project.lock_sha256}</code>
               <code>nixflash.toml · {project.profiles.length.toLocaleString(language)} {l('profils', 'profiles')}</code>
+              {!issue && <ul aria-label={l('Profils déclarés dans le dépôt', 'Profiles declared in the repository')}>
+                {project.profiles.map(item => <li key={item.id}>
+                  {item.name} · <code>{item.id}</code> · {item.architecture}
+                  <code className="path">{item.target_attribute}</code>
+                </li>)}
+              </ul>}
             </details>}{issue && <p role="alert">{issue}{issue === t('dirty') && <small> · {l('Diagnostic avancé', 'Advanced diagnostic')} · <code>git status</code></small>}</p>}</div>}
             {project && !issue && <label className="consent"><input type="checkbox" checked={consent} onChange={event => { sourceGeneration.current++; setConsent(event.target.checked); setUpdate(null); setForecast(undefined); setArchive(false); setProfiles([]); setProfile(null); setIncremental(false); resetOutput(); }} /><span>{demo ? t('demoConsent') : t('consent')}</span></label>}
             {project && !issue && <button className="secondary" onClick={loadProfiles} disabled={!consent || busy}>{t('profiles')}</button>}

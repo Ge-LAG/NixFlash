@@ -131,7 +131,7 @@ Hypothesis 3. First offer a desktop interface that works with an ordinary keyboa
 
 ### Directions retained for later
 
-Evaluate remote repository import, Windows usage, encrypted installations and remote deployment after local validation.
+The selected repository defines the available profiles. People can open their existing clone or [import a GitHub branch](docs/PROFILES.md). Evaluate further Git hosts, Windows usage, encrypted installations and remote deployment after local validation.
 
 <a id="journal-des-évolutions"></a>
 

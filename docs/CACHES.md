@@ -65,7 +65,7 @@ To retire an incremental export folder while keeping its components, use **Image
 
 ## What is retained
 
-The `pi5` profile must correspond to the system actually used for the image and expose `nixosConfigurations.pi5.config.system.build.toplevel`. The manager retains this output and every path it references, also called the system closure. Programs needed only for building, flake inputs, temporary files and the disk image itself are not systematically included.
+Use your own [repository profile](PROFILES.md) ID. It must identify the configuration actually used for the image. For example, a project that names the profile `pi5` must expose `nixosConfigurations.pi5.config.system.build.toplevel`. The manager retains this output and every path it references, also called the system closure. Programs needed only for building, flake inputs, temporary files and the disk image itself are not systematically included.
 
 For the next version, retain the lock as long as dependencies do not need to change. Use [planning and incremental building](PI.md#reconstruction). Nix reuses compatible outputs and can rebuild modified parts, reassemble and recompress a new image. A cache archive replaces neither a backup of the code nor a backup of the ready-to-flash image.
 
