@@ -197,8 +197,12 @@ impl BuildOptions {
             if synthetic
                 || profile.kind != ProfileKind::SdCard
                 || profile.architecture != Architecture::Aarch64
-                || id.contains('.')
-                || !(id == "pi5" || id.starts_with("pi5-"))
+                || id.is_empty()
+                || id.len() > 64
+                || id.starts_with('-')
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
                 || !(target.starts_with(package) || target == &sd)
             {
                 return Err(EngineError::Input);
@@ -664,7 +668,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_real_pi_profile_can_request_a_system_root() {
+    fn incremental_requires_a_supported_system_target_not_a_board_name() {
         let options = BuildOptions {
             incremental: true,
             ..BuildOptions::default()
@@ -693,7 +697,9 @@ mod tests {
         pi.id = "pi5-other".into();
         assert!(options.check_profile(&pi, false).is_err());
         pi.target_attribute = "packages.aarch64-linux.sd".into();
-        pi.id = "other".into();
+        pi.id = "office_screen".into();
+        assert!(options.check_profile(&pi, false).is_ok());
+        pi.id = "nested.profile".into();
         assert!(options.check_profile(&pi, false).is_err());
     }
 

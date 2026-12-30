@@ -4,12 +4,14 @@ import { Help, HistoricalDuration, local, PreferencesPanel, Prerequisites, Recen
 import { CloseGuard, Follow, ImagePanel, OperationsPanel, useOperations } from './Operations';
 import type { BuildRequest, Forecast, Job, Update, Verified } from './services/desktop';
 import { ImageCatalog } from './Images';
+import { GitHubImport } from './GitHubImport';
 import { Backups } from './Vault';
 import { BackupGuide } from './Lifecycle';
 import CacheManager from './CacheManager';
 import BuildDashboard from './BuildDashboard';
 import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from './contracts';
 import { DemoService, demoService } from './services/demo';
+import { canProtect, isUsbInstaller, reviewedProfiles } from './profiles';
 import defaultService from './services';
 import type { CopyReport, ExportLocation, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './services/types';
 import { stepLabels, translate, type MessageKey } from './i18n';
@@ -17,6 +19,14 @@ import { stepLabels, translate, type MessageKey } from './i18n';
 type View = 'home' | 'operations' | 'images' | 'backups' | 'settings' | 'help';
 
 interface AppProps { service?: NixFlashService }
+
+function recordedExport(jobs: Job[], image: Verified) {
+  return jobs.find(job => job.state === 'succeeded' && job.manifest && job.location
+    && job.location.image_path === image.location.image_path
+    && job.location.manifest_path === image.location.manifest_path
+    && (Object.keys(image.manifest) as (keyof ImageManifest)[])
+      .every(key => job.manifest?.[key] === image.manifest[key]));
+}
 
 const diagnosticCodes = ['invalid_project', 'consent_required', 'protected_device', 'confirmation_expired', 'bundle_incomplete', 'copy_failed', 'verification_failed'];
 
@@ -36,6 +46,8 @@ export default function App({ service: initialService = defaultService }: AppPro
   const l = local(language);
   const [view, setView] = useState<View>('home');
   const [branch, setBranch] = useState<string | null>(null);
+  const [origin, setOrigin] = useState<string | null>(null);
+  const [githubMode, setGithubMode] = useState(false);
   const [update, setUpdate] = useState<Update | null>(null);
   const [sinceLast, setSinceLast] = useState<Recent>();
   const [forecast, setForecast] = useState<Forecast>();
@@ -53,6 +65,7 @@ export default function App({ service: initialService = defaultService }: AppPro
   const command = !demo ? service.desktop : undefined;
   const [step, setStep] = useState(0);
   const workspace = useRef<HTMLElement>(null);
+  const sourceGeneration = useRef(0);
   const [localPath, setLocalPath] = useState('');
   const path = demo ? '/demo/nixflash' : localPath;
   const [project, setProject] = useState<ProjectSnapshot | null>(null);
@@ -68,10 +81,8 @@ export default function App({ service: initialService = defaultService }: AppPro
   const [imagerRequested, setImagerRequested] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const canKeep = !demo && profile?.kind === 'sd_card' && profile.architecture === 'aarch64'
-    && !profile.id.includes('.') && (profile.id === 'pi5' || profile.id.startsWith('pi5-'))
-    && (profile.target_attribute.startsWith('packages.aarch64-linux.')
-      || profile.target_attribute === `nixosConfigurations.${profile.id}.config.system.build.sdImage`);
+  const canKeep = !demo && !!profile && canProtect(profile);
+  const canPlan = !!profile && (profile.kind === 'sd_card' || isUsbInstaller(profile));
   const [manifest, setManifest] = useState<ImageManifest | null>(null);
   const [location, setLocation] = useState<ExportLocation | null>(null);
   const [inventory, setInventory] = useState<Inventory | null>(null);
@@ -87,13 +98,6 @@ export default function App({ service: initialService = defaultService }: AppPro
   const [installReport, setInstallReport] = useState<InstallReport | null>(null);
   const t = (key: MessageKey) => translate(language, key);
   const labels = useMemo(() => stepLabels(language).slice(0, demo ? (profile?.kind === 'sd_card' ? 4 : 5) : 3), [language, demo, profile]);
-  const profileDescription = (item: Profile) => {
-    if (!demo) return item.description;
-    if (item.id === 'pi5-hdmi') return t('piHdmiDescription');
-    if (item.id === 'pi5-tft') return t('piTftDescription');
-    if (item.id === 'pc-uefi-installer') return t('pcDescription');
-    return item.description;
-  };
   const issue = !project ? null
     : !project.has_flake || !project.has_lock ? t('missingFlake')
     : project.dirty || !project.revision ? t('dirty')
@@ -147,8 +151,11 @@ export default function App({ service: initialService = defaultService }: AppPro
   };
 
   const resetSource = () => {
+    sourceGeneration.current++;
     setStep(0);
     setBranch(null);
+    setOrigin(null);
+    setGithubMode(false);
     setSinceLast(undefined);
     setUpdate(null);
     setForecast(undefined);
@@ -170,15 +177,19 @@ export default function App({ service: initialService = defaultService }: AppPro
 
   const inspectSource = async (input: string, previous?: string) => {
     resetSource();
+    const generation = sourceGeneration.current;
     setView('home');
     if (!demo) setLocalPath(input);
     if (!command) {
-      setProject(await service.inspectProject(input));
+      const inspected = await service.inspectProject(input);
+      if (generation === sourceGeneration.current) setProject(inspected);
       return;
     }
     const result = await command('source', { path: input });
+    if (generation !== sourceGeneration.current) return;
     setLocalPath(result.path);
     setBranch(result.branch);
+    setOrigin(result.origin ?? null);
     setProject(result.project);
     const last = prefs.recents.find(item => item.path === result.path || item.path === previous);
     if (last && (last.revision !== result.project.revision || last.lock_sha256 !== result.project.lock_sha256)) {
@@ -211,7 +222,7 @@ export default function App({ service: initialService = defaultService }: AppPro
   const previewUpdate = () => run(async () => {
     if (!ref || !command) return;
     setUpdate(null);
-    setUpdate(await command('git_preview', ref));
+    setUpdate(await command('git_preview', { ...ref, origin }));
   });
   const applyUpdate = () => run(async () => {
     if (!ref || !update || !command) return;
@@ -247,8 +258,7 @@ export default function App({ service: initialService = defaultService }: AppPro
       || result.manifest.size_bytes <= 0 || (expected && expected.sha256 !== result.manifest.sha256)) {
       throw new Error('verification_failed');
     }
-    const recorded = operations.jobs.find(job => job.manifest?.sha256 === result.manifest.sha256
-      && job.location?.manifest_path === result.location.manifest_path);
+    const recorded = recordedExport(operations.jobs, result);
     setImage({ ...result, location: { ...result.location, system_root: recorded?.location?.system_root } });
   };
   const openExport = () => run(async () => {
@@ -279,16 +289,21 @@ export default function App({ service: initialService = defaultService }: AppPro
     setArchive(false);
     setForecast(undefined);
     resetOutput();
-    const items = await service.listProfiles(path, consent, project.revision, project.lock_sha256);
-    if (command && ref && service.cacheAction) {
-      setCached(undefined);
+    const generation = sourceGeneration.current;
+    setCached(undefined);
+    const discovered = await service.listProfiles(path, consent, project.revision, project.lock_sha256);
+    if (generation !== sourceGeneration.current) return;
+    const items = reviewedProfiles(project.profiles, discovered);
+    if (command && ref && service.cacheAction && items.some(canProtect)) {
       try {
         const raw = await service.cacheAction({ ...ref, action: 'list', profile: '', file: '', id: '', confirm: '' });
         const catalog: { entries: { profile: string; present: boolean }[] } = JSON.parse(raw);
-        if (Array.isArray(catalog.entries)) setCached(catalog.entries.filter(v => v.present === true).map(v => v.profile));
+        if (generation === sourceGeneration.current && Array.isArray(catalog.entries)) {
+          setCached(catalog.entries.filter(v => v.present === true).map(v => v.profile));
+        }
       } catch { /* Optional, do not report the cache as empty if it is inaccessible. */ }
     }
-    setProfiles(items);
+    if (generation === sourceGeneration.current) setProfiles(items);
   });
 
   const build = () => run(async () => {
@@ -398,6 +413,9 @@ export default function App({ service: initialService = defaultService }: AppPro
 
   const canManage = !demo && !!service.cacheAction && !!project && !issue && consent;
   const managing = cacheOpen && canManage;
+  const recorded = image && recordedExport(operations.jobs, image);
+  const projectImage = image?.manifest.profile_kind === 'sd_card' && recorded?.path === path
+    ? image.location.manifest_path : undefined;
   const go = (page: View) => {
     if (busy || cacheBusy) return;
     setView(page);
@@ -421,7 +439,7 @@ export default function App({ service: initialService = defaultService }: AppPro
   return (
     <div className="app-shell">
       {initialService.desktop && <CloseGuard command={initialService.desktop} language={language} locked={busy || cacheBusy}
-        follow={job => { setPreview(false); setCacheOpen(false); follow(job); }} />}
+        follow={job => { if (preview) resetSource(); setPreview(false); setCacheOpen(false); follow(job); }} />}
       <header className="topbar">
         <a className="brand" href="#main" aria-label="NixFlash"><img width="38" height="38" src="/nixflash.svg" alt="" /><span>NixFlash</span></a>
         <div className="header-actions">
@@ -452,7 +470,7 @@ export default function App({ service: initialService = defaultService }: AppPro
           <CacheManager key={JSON.stringify([path, project.revision, project.lock_sha256])}
             service={service} project={project} path={path} accepted={consent} language={language}
             selected={profile?.id} onBusy={setCacheBusy}
-            manifestPath={image?.location.manifest_path ?? location?.manifest_path} onBack={() => {
+            manifestPath={image ? projectImage : canKeep ? location?.manifest_path : undefined} onBack={() => {
               setCacheOpen(false);
               requestAnimationFrame(() => cacheButton.current?.focus());
             }} />
@@ -472,13 +490,10 @@ export default function App({ service: initialService = defaultService }: AppPro
           {command && view === 'images' && <ImagePanel language={language} image={image}
             key={image?.location.manifest_path} choose={openExport}
             usb={{ command, language, busy, run }}
-            recorded={!!image && operations.jobs.some(job => job.manifest && job.location
-              && job.location.manifest_path === image.location.manifest_path
-              && (Object.keys(image.manifest) as (keyof ImageManifest)[])
-                .every(key => job.manifest?.[key] === image.manifest[key]))}
+            recorded={!!recorded}
             verify={() => imageAction('verify')} imager={trusted => imageAction('imager', trusted)}
             launched={imagerRequested} folder={() => imageAction('open')} report={() => imageAction('report')}
-            saved={saved} cache={canManage ? () => setCacheOpen(true) : undefined} />}
+            saved={saved} cache={canManage && projectImage ? () => setCacheOpen(true) : undefined} />}
           {command && view === 'images' && <div hidden={!!image}>
             <ImageCatalog command={command} language={language} busy={busy} run={run}
               source={ref?.path} open={file => run(() => showImage(file))} />
@@ -490,6 +505,16 @@ export default function App({ service: initialService = defaultService }: AppPro
           {view === 'home' && <>
           {step === 0 && <Section title={t('projectTitle')} help={demo ? t('demoHelp') : t('projectHelp')}>
             {initialService.mode === 'tauri' && <button className="text-button" onClick={() => { resetSource(); setPreview(!preview); setRelocating(undefined); }}>{demo ? t('returnLocal') : t('tryDemo')}</button>}
+            {command && <div className="intention-switch" role="group" aria-label={l('Source du projet', 'Project source')}>
+              <button className={!githubMode ? 'active' : ''} aria-pressed={!githubMode}
+                onClick={() => { if (githubMode) resetSource(); }}>{l('Dossier local', 'Local folder')}</button>
+              <button className={githubMode ? 'active' : ''} aria-pressed={githubMode}
+                onClick={() => { if (!githubMode) { resetSource(); setRelocating(undefined); setGithubMode(true); } }}>
+                {l('Depuis GitHub', 'From GitHub')}
+              </button>
+            </div>}
+            {command && githubMode ? <GitHubImport command={command} language={language} run={run}
+              inspect={input => inspectSource(input)} /> : <>
             <div className="path-picker">
               <label className="field"><span>{demo ? t('demoProject') : t('projectLabel')}</span>
                 <input value={path} readOnly={demo} onChange={event => {
@@ -504,11 +529,13 @@ export default function App({ service: initialService = defaultService }: AppPro
             {command && path && <button className="text-button" onClick={() => {
               resetSource(); setRelocating(undefined); setLocalPath('');
             }}>{l('Nouveau projet', 'New project')}</button>}
+            </>}
             {sinceLast && <p role="status" className="warning">
               {l('La révision ou le verrou a changé depuis la dernière inspection.', 'Revision or lock changed since last inspection.')}
               <code>Git · {sinceLast.revision} · flake.lock · {sinceLast.lock_sha256}</code>
             </p>}
             {project && <div className={issue ? 'manifest' : 'success-panel'}><strong>{issue ? '!' : '✓'} {project.name}</strong><dl>
+              {origin && <div><dt>GitHub · origin</dt><dd><code>{origin}</code></dd></div>}
               {branch && <div><dt>{l('Branche', 'Branch')}</dt><dd>{branch}</dd></div>}
               <div><dt>{t('revision')}</dt><dd><code>{project.revision.slice(0, 12)}</code></dd></div>
               <div><dt>{t('flakeLock')}</dt><dd>{project.has_flake ? '✓' : '—'} / {project.has_lock ? '✓' : '—'}</dd></div>
@@ -519,7 +546,7 @@ export default function App({ service: initialService = defaultService }: AppPro
               <code className="path">flake.lock · {project.lock_sha256}</code>
               <code>nixflash.toml · {project.profiles.length.toLocaleString(language)} {l('profils', 'profiles')}</code>
             </details>}{issue && <p role="alert">{issue}{issue === t('dirty') && <small> · {l('Diagnostic avancé', 'Advanced diagnostic')} · <code>git status</code></small>}</p>}</div>}
-            {project && !issue && <label className="consent"><input type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setUpdate(null); setForecast(undefined); setArchive(false); setProfiles([]); setProfile(null); setIncremental(false); resetOutput(); }} /><span>{demo ? t('demoConsent') : t('consent')}</span></label>}
+            {project && !issue && <label className="consent"><input type="checkbox" checked={consent} onChange={event => { sourceGeneration.current++; setConsent(event.target.checked); setUpdate(null); setForecast(undefined); setArchive(false); setProfiles([]); setProfile(null); setIncremental(false); resetOutput(); }} /><span>{demo ? t('demoConsent') : t('consent')}</span></label>}
             {project && !issue && <button className="secondary" onClick={loadProfiles} disabled={!consent || busy}>{t('profiles')}</button>}
             {consent && profiles.length > 0 && <button className="primary" onClick={next}>{t('continue')}</button>}
             {command && ref && <details className="nf-card">
@@ -538,12 +565,17 @@ export default function App({ service: initialService = defaultService }: AppPro
             {command && <Prerequisites command={command} language={language} />}
             {command && <Recents prefs={prefs} reopen={reopen} relocate={entry => chooseFolder(entry)} />}
           </Section>}
-          {step === 1 && <Section title={t('profiles')} help={t('exportHelp')}>
-            <div className="profile-grid">{profiles.map(item => <button key={item.id} className={'profile-card ' + (profile?.id === item.id ? 'selected' : '')} onClick={() => { resetOutput(); setIncremental(false); setArchive(false); setForecast(undefined); setProfile(item); }} aria-pressed={profile?.id === item.id}><span className="arch">{item.architecture} · {item.encoding}</span><strong>{item.name}</strong><span>{profileDescription(item)}</span><code>{item.target_attribute}</code><small>{item.kind === 'sd_card' ? t('directCard') : t('installerCard')}</small>
+          {step === 1 && <Section title={t('profiles')} help={demo ? t('demoHelp') : l(
+            'Ces profils proviennent du fichier nixflash.toml de la révision sélectionnée.',
+            'These profiles come from nixflash.toml at the selected revision.')}>
+            {!demo && project && <p className="path">{project.name} · <code>{project.revision.slice(0, 12)}</code></p>}
+            <div className="profile-grid">{profiles.map(item => <button key={item.id} className={'profile-card ' + (profile?.id === item.id ? 'selected' : '')} onClick={() => { resetOutput(); setIncremental(false); setArchive(false); setForecast(undefined); setProfile(item); }} aria-pressed={profile?.id === item.id}><span className="arch">{item.architecture} · {item.encoding}</span><strong>{item.name}</strong>
+              <span>{service instanceof DemoService ? service.description(item, language) : item.description}</span>
+              <code>{item.id}</code><code>{item.target_attribute}</code><small>{item.kind === 'sd_card' ? t('directCard') : t('installerCard')}</small>
               {command && <small>{l('Dernière construction', 'Last build')} · {
                 operations.jobs.find(job => job.path === path && job.profile === item.id && job.state === 'succeeded')?.revision.slice(0, 12)
                 ?? t('unknown')}</small>}
-              {cached && <small>{cached.includes(item.id) ? l('Cache disponible', 'Cache available') : l('Aucun cache enregistré', 'No saved cache')}</small>}
+              {cached && canProtect(item) && <small>{cached.includes(item.id) ? l('Cache disponible', 'Cache available') : l('Aucun cache enregistré', 'No saved cache')}</small>}
             </button>)}</div>
             <Nav onBack={() => setStep(0)} onNext={() => setStep(2)} nextLabel={t('continue')} disabled={!profile} t={t} />
           </Section>}
@@ -556,7 +588,7 @@ export default function App({ service: initialService = defaultService }: AppPro
               <label className="consent"><input type="checkbox" checked={notify} onChange={event => setNotify(event.target.checked)} />
                 <span><strong>{t('notifyOption')}</strong><small>{t('notifyHelp')}</small></span></label>
               {canKeep && profile && <label className="consent keep-system">
-                <input type="checkbox" checked={incremental} onChange={event => { setIncremental(event.target.checked); setArchive(false); }} />
+                <input type="checkbox" checked={incremental} onChange={event => { setIncremental(event.target.checked); setArchive(false); setForecast(undefined); }} />
                 <span><strong>{t('incrementalOption')}</strong><small>{l('Incrémental recommandé', 'Incremental recommended')}</small><small>{t('incrementalHelp')}</small>
                   <code className="path">nixosConfigurations.{profile.id}.config.system.build.toplevel</code>
                 </span>
@@ -576,12 +608,13 @@ export default function App({ service: initialService = defaultService }: AppPro
               <div className="nf-card">
                 <p>{l('Nix peut contacter le réseau pour estimer le travail. Aucune construction, écriture sur un support ou modification de protection.',
                   'Nix may use the network to estimate the work. No build, media write or protection change.')}</p>
-                <button className="secondary" onClick={previewBuild} disabled={!canKeep || busy}>
+                <button className="secondary" onClick={previewBuild} disabled={!canPlan || busy}>
                   {l('Prévoir la construction', 'Preview build')}
                 </button>
-                {!canKeep && <p>{l('Prévision système et image réservée aux profils Pi 5 compatibles.',
-                  'System and image preview requires a compatible Pi 5 profile.')}</p>}
-                {forecast && <ForecastPanel forecast={forecast} language={language} installer={profile?.kind === 'installer'} />}
+                {!canPlan && <p>{l('La cible de ce profil ne permet pas de prévision.',
+                  'Preview is unavailable for this profile’s target.')}</p>}
+                {forecast && <ForecastPanel forecast={forecast} language={language} installer={profile?.kind === 'installer'}
+                  incremental={canKeep && incremental} />}
                 {request && !operations.offline && <HistoricalDuration jobs={operations.jobs} request={request} language={language} />}
               </div>
             </>}
@@ -647,6 +680,7 @@ export default function App({ service: initialService = defaultService }: AppPro
 
 const recovery: Record<string, MessageKey> = {
   no_space: 'noSpace', truncated_input: 'invalidImage', destination_exists: 'destinationExists',
+  github_exists: 'githubExists', github_access: 'githubAccess', github_project: 'githubProject',
   invalid_input: 'invalidInput', git_failed: 'gitFailed', busy: 'taskBusy', unavailable: 'unavailable',
   archive_failed: 'archiveFailed', invalid_project: 'invalidInput', consent_required: 'reinspect', builder_unavailable: 'installNix',
   build_failed: 'checkNix', ambiguous_output: 'checkOutput', cancelled: 'cancelled',

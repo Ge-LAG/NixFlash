@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
 import { DemoService } from './services/demo';
-import { translate } from './i18n';
 
 describe('NixFlash UX', () => {
   it('defaults to French and switches to English', () => {
@@ -10,7 +9,7 @@ describe('NixFlash UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(screen.getByText('Build. Verify. Flash with confidence.')).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('en');
-    expect(translate('en', 'piHdmiDescription')).toBe('ARM64 · ready-to-boot card');
+    expect(screen.getByText('Synthetic demo — no real writes', { exact: false })).toBeVisible();
   });
 
   it('does not authorize profiles without explicit consent', async () => {
@@ -29,6 +28,9 @@ describe('NixFlash UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Profils compatibles' }));
     fireEvent.click(await screen.findByRole('button', { name: /Continuer/ }));
     const profile = await screen.findByRole('button', { name: /Raspberry Pi 5 — HDMI/ });
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(profile).toHaveTextContent('ARM64 · ready-to-boot card');
+    fireEvent.click(screen.getByRole('button', { name: 'Français' }));
     fireEvent.click(profile);
     fireEvent.click(screen.getByRole('button', { name: /Continuer/ }));
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();

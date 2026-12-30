@@ -6,6 +6,8 @@ use serde::Serialize;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+pub mod github;
+
 #[derive(Serialize)]
 pub struct Preview {
     pub target: String,
@@ -106,33 +108,46 @@ fn safe_remote(url: &str) -> bool {
 }
 
 pub fn preview(path: &Path, consent: &Consent) -> Result<Preview, CoreError> {
+    let origin = github::origin(&source(path)?.0.root);
+    preview_from(path, consent, origin.as_deref())
+}
+
+pub fn preview_from(
+    path: &Path,
+    consent: &Consent,
+    reviewed: Option<&str>,
+) -> Result<Preview, CoreError> {
     let (project, branch) = checked(path, consent)?;
     let root = &project.root;
-    let url = git(root, &["config", "--local", "--get", "remote.origin.url"])?;
-    let url = url.trim();
-    if !safe_remote(url) {
+    let args = ["config", "--local", "--get-all", "remote.origin.url"];
+    let remote = git(root, &args)?;
+    let url = remote.trim_end_matches('\n');
+    if !safe_remote(url) || github::canonical(url).as_deref() != reviewed {
         return Err(refused());
     }
     let scratch = tempfile::tempdir()?;
     let temp = scratch.path();
     run(git_command(temp).args(["init", "--bare", "--template="]))?;
-    let mut fetch = Command::new("git");
-    fetch
-        .current_dir(temp)
-        .env_clear()
-        .env("PATH", TOOL_PATH)
-        .env("GIT_ALLOW_PROTOCOL", "ssh:https")
-        .env("GIT_TERMINAL_PROMPT", "0");
-    for key in [
-        "HOME",
-        "SSH_AUTH_SOCK",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "XDG_RUNTIME_DIR",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            fetch.env(key, value);
+    let mut fetch = github::network(url, temp).unwrap_or_else(|| {
+        let mut fetch = Command::new("git");
+        fetch
+            .current_dir(temp)
+            .env_clear()
+            .env("PATH", TOOL_PATH)
+            .env("GIT_ALLOW_PROTOCOL", "ssh:https")
+            .env("GIT_TERMINAL_PROMPT", "0");
+        for key in [
+            "HOME",
+            "SSH_AUTH_SOCK",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                fetch.env(key, value);
+            }
         }
-    }
+        fetch
+    });
     run(fetch.args([
         "-c",
         "core.hooksPath=/dev/null",

@@ -72,6 +72,61 @@ describe('Local Nix project', () => {
     expect(screen.queryByRole('button', { name: /Continuer/ })).not.toBeInTheDocument();
   });
 
+  it('uses only the selected repository, even when IDs overlap with the demo or a prior clone', async () => {
+    const first = { ...profile, id: 'pi5-hdmi', name: 'Field recorder', description: 'First repository',
+      target_attribute: 'packages.aarch64-linux.my-recorder' };
+    const second = { ...first, name: 'Radio receiver', description: 'Second repository',
+      target_attribute: 'packages.aarch64-linux.radio' };
+    inspect({ profiles: [first] });
+    fireEvent.click(await screen.findByRole('checkbox'));
+    ipc.mockResolvedValueOnce([first]);
+    fireEvent.click(button('Profils compatibles'));
+    fireEvent.click(await screen.findByRole('button', { name: /Continuer/ }));
+    expect(button(/Field recorder/)).toHaveTextContent(first.description);
+    expect(screen.queryByText(/Raspberry Pi 5/)).toBeNull();
+    fireEvent.click(button(/Field recorder/));
+    fireEvent.click(button(/Retour/));
+
+    const path2 = '/test/autre';
+    const revision = 'e'.repeat(40);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: path2 } });
+    ipc.mockResolvedValueOnce({ ...snapshot, revision, profiles: [second] });
+    fireEvent.click(button('Inspecter le projet'));
+    const approval = await screen.findByRole('checkbox');
+    expect(approval).not.toBeChecked();
+    fireEvent.click(approval);
+    ipc.mockResolvedValueOnce([second]);
+    fireEvent.click(button('Profils compatibles'));
+    fireEvent.click(await screen.findByRole('button', { name: /Continuer/ }));
+    expect(ipc).toHaveBeenLastCalledWith('list_profiles', {
+      path: path2, revision, lockSha256: snapshot.lock_sha256, accepted: true,
+    });
+    expect(screen.queryByText(first.name)).toBeNull();
+    expect(button(/Radio receiver/)).toHaveTextContent(second.target_attribute);
+    expect(button(/Radio receiver/)).toHaveAttribute('aria-pressed', 'false');
+    expect(button(/Continuer/)).toBeDisabled();
+    fireEvent.click(button('English'));
+    expect(button(/Radio receiver/)).toHaveTextContent(second.description);
+  });
+
+  it('rejects a target substituted after inspection despite a matching profile ID', async () => {
+    inspect();
+    fireEvent.click(await screen.findByRole('checkbox'));
+    ipc.mockResolvedValueOnce([{ ...profile, target_attribute: 'packages.aarch64-linux.changed' }]);
+    fireEvent.click(button('Profils compatibles'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('consent_required');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Continuer/ })).toBeNull();
+  });
+
+  it('does not populate a project with examples when the repository declares no profiles', async () => {
+    inspect({ profiles: [] });
+    expect(await screen.findByRole('alert')).toHaveTextContent('nixflash.toml');
+    expect(screen.queryByRole('button', { name: 'Profils compatibles' })).toBeNull();
+    expect(screen.queryByText(/Raspberry Pi 5/)).toBeNull();
+    expect(ipc).toHaveBeenCalledTimes(1);
+  });
+
   it('exports a real profile before requesting Imager by digest, without a device argument', async () => {
     await selectProfile(false);
     ipc.mockResolvedValueOnce(manifest).mockResolvedValueOnce({ image_path: '/test/pi.img', manifest_path: '/test/pi.json' });

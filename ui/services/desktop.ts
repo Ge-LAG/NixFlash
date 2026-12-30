@@ -44,9 +44,10 @@ export type LifecycleRequest = {
 type Commands = {
   lifecycle: [LifecycleRequest, Record<string, unknown>];
   locale: [Record<string, never>, string | null];
-  source: [{ path: string }, { path: string; branch: string | null; project: ProjectSnapshot }];
+  source: [{ path: string }, { path: string; branch: string | null; origin?: string | null; project: ProjectSnapshot }];
+  github_import: [{ url: string; branch: string; parent: string }, string];
   picker: [{ kind: 'folder' | 'file'; title: string }, string | null];
-  git_preview: [ProjectRef, Update];
+  git_preview: [ProjectRef & { origin?: string | null }, Update];
   git_apply: [ProjectRef & Pick<Update, 'target' | 'branch'>, null];
   start: [BuildRequest, Job];
   plan: [BuildRequest, Forecast];

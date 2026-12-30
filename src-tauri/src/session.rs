@@ -93,9 +93,14 @@ fn plan(args: &Value) -> Result<Value> {
     let _lease = Registry::local()
         .and_then(|store| store.exclusive())
         .map_err(problem)?;
-    let plan = NixBuilder::default()
-        .plan(&request, &AtomicBool::new(false))
-        .map_err(explain)?;
+    let builder = NixBuilder::default();
+    let cancel = AtomicBool::new(false);
+    let plan = if args["incremental"] == true {
+        builder.plan(&request, &cancel)
+    } else {
+        builder.plan_image(&request, &cancel)
+    }
+    .map_err(explain)?;
     Ok(json!(plan))
 }
 
@@ -345,7 +350,25 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
         "source" => {
             let (project, branch) =
                 update::source(Path::new(field(&args, "path")?)).map_err(explain)?;
-            Ok(json!({"path": project.root, "branch": branch, "project": project}))
+            let origin = update::github::origin(&project.root);
+            Ok(json!({
+                "path": project.root, "branch": branch, "origin": origin, "project": project
+            }))
+        }
+        "github_import" => {
+            let parent = directory(Path::new(field(&args, "parent")?))?;
+            let url = field(&args, "url")?;
+            let branch = args["branch"].as_str().ok_or_else(invalid)?;
+            let _lease = Registry::local()
+                .and_then(|store| store.exclusive())
+                .map_err(problem)?;
+            let path = update::github::import(&parent, url, branch).map_err(|error| match error {
+                CoreError::DestinationExists => "github_exists".into(),
+                CoreError::BuilderUnavailable(_) => "github_access".into(),
+                CoreError::Io(e) => problem(e),
+                _ => "github_project".into(),
+            })?;
+            Ok(json!(path))
         }
         "plan" => plan(&args),
         "start" => start(&args),
@@ -372,7 +395,8 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
             let git_error = |_| "git_failed".to_owned();
             if action == "git_preview" {
                 *GIT_PREVIEW.lock().map_err(|_| invalid())? = None;
-                let review = update::preview(path, &accepted).map_err(git_error)?;
+                let origin = args["origin"].as_str();
+                let review = update::preview_from(path, &accepted, origin).map_err(git_error)?;
                 *GIT_PREVIEW.lock().map_err(|_| invalid())? = Some(json!([
                     path,
                     accepted.source_revision,
