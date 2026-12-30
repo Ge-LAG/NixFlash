@@ -1,4 +1,7 @@
-use crate::{BuiltImage, CoreError, ImageEncoding, ImageManifest, MANIFEST_FORMAT_VERSION};
+use crate::{
+    BuilderKind, BuiltImage, CoreError, ImageEncoding, ImageManifest, ProfileKind,
+    MANIFEST_FORMAT_VERSION,
+};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Read, Write};
@@ -13,7 +16,7 @@ pub struct ExportedImage {
     pub manifest: ImageManifest,
 }
 
-fn regular_file(path: &Path) -> Result<fs::File, CoreError> {
+pub(crate) fn regular_file(path: &Path) -> Result<fs::File, CoreError> {
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(CoreError::InvalidStream("fichier régulier requis".into()));
@@ -35,7 +38,10 @@ pub fn hash_raw_file(path: &Path) -> Result<(u64, String), CoreError> {
 }
 
 fn hash_cancellable(path: &Path, cancel: &AtomicBool) -> Result<(u64, String), CoreError> {
-    let mut file = regular_file(path)?;
+    hash_opened(regular_file(path)?, cancel)
+}
+
+fn hash_opened(mut file: fs::File, cancel: &AtomicBool) -> Result<(u64, String), CoreError> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 131072];
     let mut size = 0u64;
@@ -79,6 +85,13 @@ pub fn export_image(
             "destination régulière requise".into(),
         ));
     }
+    // Synthetic installer fixtures must remain explicitly non-bootable .img
+    // files. Only a declared, real Nix PC profile can publish an ISO.
+    let installer =
+        built.builder == BuilderKind::Nix && built.profile.kind == ProfileKind::Installer;
+    if installer && !built.profile.is_pc_installer() {
+        return Err(CoreError::InvalidManifest);
+    }
     let source = regular_file(&built.path)?;
     let mut input: Box<dyn Read> = match built.profile.encoding {
         ImageEncoding::Raw => Box::new(source),
@@ -107,7 +120,13 @@ pub fn export_image(
     }
     temporary.as_file().sync_all()?;
     let sha256 = hex::encode(hasher.finalize());
-    let stem = format!("{}-{}.img", built.profile.id, &sha256[..12]);
+    let extension = if installer {
+        crate::iso::check(temporary.as_file())?;
+        "iso"
+    } else {
+        "img"
+    };
+    let stem = format!("{}-{}.{extension}", built.profile.id, &sha256[..12]);
     let image_path = destination.join(stem);
     let manifest_path = destination.join(format!("{}-{}.json", built.profile.id, &sha256[..12]));
     let manifest = ImageManifest {
@@ -159,7 +178,15 @@ pub(crate) fn verify_cancellable(
     if manifest.format_version != MANIFEST_FORMAT_VERSION {
         return Err(CoreError::InvalidManifest);
     }
-    let (size, sha256) = hash_cancellable(image_path, cancel)?;
+    let file = regular_file(image_path)?;
+    if image_path.extension().is_some_and(|ext| ext == "iso") {
+        if !manifest.is_pc_installer() || image_path.with_extension("json") != manifest_path {
+            return Err(CoreError::InvalidManifest);
+        }
+        // Verify and hash the same descriptor, independent of the export pass.
+        crate::iso::check(&file)?;
+    }
+    let (size, sha256) = hash_opened(file, cancel)?;
     if size != manifest.size_bytes || sha256 != manifest.sha256 {
         return Err(CoreError::InvalidManifest);
     }
@@ -171,7 +198,7 @@ mod tests {
     use super::*;
     use crate::builder::{BuildRequest, ImageBuilder, SyntheticBuilder};
     use crate::project::tests::fixture;
-    use crate::{inspect_project, BuilderKind, Consent};
+    use crate::{inspect_project, Consent};
     use std::sync::atomic::AtomicBool;
 
     fn built(encoding: ImageEncoding) -> (tempfile::TempDir, tempfile::TempDir, BuiltImage) {

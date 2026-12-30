@@ -2,7 +2,7 @@ use crate::activity::{SharedActivity, Tracker};
 use crate::project::{freeze_project, verify_unchanged, TOOL_PATH};
 use crate::{
     validate_consent, BuilderKind, BuiltImage, Consent, CoreError, ImageEncoding, Profile,
-    ProjectSnapshot,
+    ProfileKind, ProjectSnapshot,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -27,6 +27,11 @@ impl BuildRequest {
     /// nested attributes instead of the agreed configuration.
     pub fn system_attribute(&self) -> Result<String, CoreError> {
         self.validate()?;
+        if self.profile.kind != ProfileKind::SdCard {
+            return Err(CoreError::InvalidProject(
+                "profil SD requis pour le mode incrémental".into(),
+            ));
+        }
         let id = &self.profile.id;
         if id.contains('.') {
             return Err(CoreError::InvalidProject(
@@ -155,15 +160,22 @@ fn single_output(json: &[u8]) -> Result<PathBuf, CoreError> {
     Ok(output.to_owned())
 }
 
-fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreError> {
+fn resolve_image(
+    json: &[u8],
+    kind: ProfileKind,
+    encoding: ImageEncoding,
+) -> Result<PathBuf, CoreError> {
     let output = single_output(json)?;
     let metadata = fs::symlink_metadata(&output)?;
     let image = if metadata.is_file() {
         output
     } else if metadata.is_dir() {
-        // NixOS sdImage returns a derivation directory with nix-support/ and
-        // sd-image/. Never walk recursively or follow links to other outputs.
-        let directory = output.join("sd-image");
+        // Inspect only the declared NixOS output subdirectory. Never recurse
+        // into nix-support/ or follow a link to a different store object.
+        let directory = output.join(match kind {
+            ProfileKind::SdCard => "sd-image",
+            ProfileKind::Installer => "iso",
+        });
         if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) {
             return Err(CoreError::AmbiguousOutput);
         }
@@ -175,7 +187,8 @@ fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreEr
             }
             let name = entry.file_name();
             let name = name.to_str().ok_or(CoreError::AmbiguousOutput)?;
-            if (name.ends_with(".img") || name.ends_with(".img.zst"))
+            let uncompressed = name.strip_suffix(".zst").unwrap_or(name);
+            if (uncompressed.ends_with(".img") || uncompressed.ends_with(".iso"))
                 && candidate.replace(entry.path()).is_some()
             {
                 return Err(CoreError::AmbiguousOutput);
@@ -185,9 +198,11 @@ fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreEr
     } else {
         return Err(CoreError::AmbiguousOutput);
     };
-    let suffix = match encoding {
-        ImageEncoding::Raw => ".img",
-        ImageEncoding::Zstd => ".img.zst",
+    let suffix = match (kind, encoding) {
+        (ProfileKind::SdCard, ImageEncoding::Raw) => ".img",
+        (ProfileKind::SdCard, ImageEncoding::Zstd) => ".img.zst",
+        (ProfileKind::Installer, ImageEncoding::Raw) => ".iso",
+        (ProfileKind::Installer, ImageEncoding::Zstd) => return Err(CoreError::AmbiguousOutput),
     };
     if !image
         .file_name()
@@ -195,6 +210,9 @@ fn resolve_image(json: &[u8], encoding: ImageEncoding) -> Result<PathBuf, CoreEr
         .is_some_and(|s| s.ends_with(suffix))
     {
         return Err(CoreError::AmbiguousOutput);
+    }
+    if kind == ProfileKind::Installer {
+        crate::iso::check(&crate::export::regular_file(&image)?)?;
     }
     Ok(image)
 }
@@ -383,6 +401,13 @@ impl NixBuilder {
         cancel: &AtomicBool,
     ) -> Result<(PathBuf, String), CoreError> {
         request.validate()?;
+        if request.profile.kind == ProfileKind::Installer
+            && (!request.profile.is_pc_installer() || self.incremental())
+        {
+            return Err(CoreError::InvalidProject(
+                "profil ISO x86_64 brut requis, sans racine système SD".into(),
+            ));
+        }
         if cancel.load(Ordering::Relaxed) {
             return Err(CoreError::Cancelled);
         }
@@ -452,14 +477,21 @@ impl NixBuilder {
         request: &BuildRequest,
         cancel: &AtomicBool,
     ) -> Result<BuildPlan, CoreError> {
-        let system = request.system_attribute()?;
+        // An installation ISO is self-contained. Its project may not even
+        // have a nixosConfigurations entry until the target is installed.
+        let system = match request.profile.kind {
+            ProfileKind::SdCard => Some(request.system_attribute()?),
+            ProfileKind::Installer => None,
+        };
         let (workspace, _) = self.prepare(request, cancel)?;
         let mut command = self.build_command(&workspace, false);
         command
             .args(["--dry-run", "--no-link"])
-            .args(["--option", "allow-import-from-derivation", "false"])
-            .arg(format!("path:.#{system}"))
-            .arg(format!("path:.#{}", request.profile.target_attribute));
+            .args(["--option", "allow-import-from-derivation", "false"]);
+        if let Some(target) = system {
+            command.arg(format!("path:.#{target}"));
+        }
+        command.arg(format!("path:.#{}", request.profile.target_attribute));
         let (status, stdout, stderr) = run_cancellable(&mut command, cancel, None)?;
         if !status.success() {
             return Err(build_failure(status.code(), &stderr));
@@ -517,7 +549,7 @@ impl ImageBuilder for NixBuilder {
         )?;
         verify_unchanged(&request.snapshot)?;
         Ok(BuiltImage {
-            path: resolve_image(&stdout, request.profile.encoding)?,
+            path: resolve_image(&stdout, request.profile.kind, request.profile.encoding)?,
             profile: request.profile.clone(),
             source_revision: request.snapshot.revision.clone(),
             lock_sha256: request.snapshot.lock_sha256.clone(),
@@ -619,18 +651,19 @@ mod tests {
         let json = serde_json::to_vec(&serde_json::json!([{"outputs": {"out": root}}])).unwrap();
         let directory = root.join("sd-image");
         fs::create_dir(&directory).unwrap();
+        let sd = |json: &[u8], encoding| resolve_image(json, ProfileKind::SdCard, encoding);
         let rejected = || {
             assert!(matches!(
-                resolve_image(&json, ImageEncoding::Zstd),
+                sd(&json, ImageEncoding::Zstd),
                 Err(CoreError::AmbiguousOutput)
             ))
         };
         rejected();
         let image = directory.join("one.img.zst");
         fs::write(&image, "test").unwrap();
-        assert_eq!(resolve_image(&json, ImageEncoding::Zstd).unwrap(), image);
+        assert_eq!(sd(&json, ImageEncoding::Zstd).unwrap(), image);
         assert!(matches!(
-            resolve_image(&json, ImageEncoding::Raw),
+            sd(&json, ImageEncoding::Raw),
             Err(CoreError::AmbiguousOutput)
         ));
         let extra = directory.join("two.img");
@@ -640,7 +673,7 @@ mod tests {
             serde_json::to_vec(&serde_json::json!([{"outputs": {"out": image, "other": null}}]))
                 .unwrap();
         assert!(matches!(
-            resolve_image(&ambiguous, ImageEncoding::Zstd),
+            sd(&ambiguous, ImageEncoding::Zstd),
             Err(CoreError::AmbiguousOutput)
         ));
         #[cfg(unix)]

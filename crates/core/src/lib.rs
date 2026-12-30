@@ -6,6 +6,7 @@ mod error;
 mod export;
 mod host;
 pub mod imager;
+mod iso;
 pub mod jobs;
 pub mod lifecycle;
 pub mod monitor;
