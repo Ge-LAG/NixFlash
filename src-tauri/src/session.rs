@@ -431,7 +431,10 @@ mod tests {
         let file = image.with_extension("json");
         fs::write(&file, manifest.to_string()).unwrap();
         let args = json!({"file": file, "expected": manifest});
-        assert_eq!(dispatch("verify", args.clone()).unwrap()["manifest"], manifest);
+        assert_eq!(
+            dispatch("verify", args.clone()).unwrap()["manifest"],
+            manifest
+        );
         let location = dispatch("report", args.clone()).unwrap();
         let report = fs::read_to_string(location.as_str().unwrap()).unwrap();
         assert!(!report.contains("private") && !report.contains(home.path().to_str().unwrap()));

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type Language, translate } from './i18n';
 import type { Preferences, Recent, Theme } from './preferences';
-import type { Check, DesktopCommand, Forecast } from './services/desktop';
+import type { BuildRequest, Check, DesktopCommand, Forecast, Job } from './services/desktop';
 
 export const local = (language: Language) =>
   (fr: string, en: string) => language === 'fr' ? fr : en;
@@ -75,6 +75,40 @@ export function Recents({ prefs, reopen, relocate }: {
       </article>)}
     </div>
   </section>;
+}
+
+export function HistoricalDuration({ jobs, request, language }: {
+  jobs: Job[]; request: BuildRequest; language: Language;
+}) {
+  const l = local(language);
+  // The final monitor sample precedes optional archival. A missing sample
+  // or phase transition is not evidence of a zero-second build.
+  // The temporary power hold may already be released in the final sample.
+  // Successful runs acquired the requested mode before the build began.
+  const durations = jobs.flatMap(job => {
+    const status = job.status;
+    if (job.state !== 'succeeded' || job.error || !status
+      || job.path !== request.path || job.profile !== request.profile || job.lock_sha256 !== request.lock_sha256
+      || job.incremental !== request.incremental || status.eco_requested !== request.eco
+      || !Number.isSafeInteger(status.elapsed_secs) || status.elapsed_secs <= 0) return [];
+    return [status.elapsed_secs];
+  }).sort((a, b) => a - b);
+  const count = durations.length;
+  if (count < 3) return <p className="subtle">
+    {l('Estimation de durée disponible après trois constructions comparables réussies.',
+      'A duration estimate needs three comparable successful builds.')}
+  </p>;
+  const middle = Math.floor(count / 2);
+  const seconds = count % 2 ? durations[middle] : Math.round((durations[middle - 1] + durations[middle]) / 2);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const duration = [hours && hours + ' h', minutes && minutes + ' min', seconds % 60 && seconds % 60 + ' s']
+    .filter(Boolean).join(' ');
+  return <div role="status">
+    <strong>{l('Durée médiane observée', 'Median historical duration')} · <time dateTime={'PT' + seconds + 'S'}>{duration}</time></strong>
+    <p>{count.toLocaleString(language)} {l('constructions comparables réussies, hors archivage. Estimation sans garantie. Le cache et la charge de la machine peuvent varier.',
+      'comparable successful builds, excluding archival. This estimate is not guaranteed. Cache availability and system load may change.')}</p>
+  </div>;
 }
 
 export function ForecastPanel({ forecast, language }: { forecast: Forecast; language: Language }) {

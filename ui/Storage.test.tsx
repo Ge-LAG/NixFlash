@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StoragePanel } from './Storage';
 import type { DesktopCommand } from './services/desktop';
 
@@ -26,6 +26,7 @@ it('labels folder-only evidence and requires a fresh preview and typed confirmat
   expect(button).toBeDisabled();
   fireEvent.change(screen.getByLabelText(/first twelve/), { target: { value: id.slice(0, 12) } });
   fireEvent.click(button);
+  await waitFor(() => expect(button).not.toBeInTheDocument());
   expect(command).toHaveBeenLastCalledWith('lifecycle', expect.objectContaining({
     action: 'queue', confirm: id, snapshot: id, proof: 'proof',
   }));

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import App from './App';
+import { Follow } from './Operations';
 import { languageKey, readRecents, recentsKey, remember, resolveLanguage } from './preferences';
 import { TauriService } from './services/tauri';
 import { desktopCommand, type Job } from './services/desktop';
@@ -183,10 +184,58 @@ describe('Local desktop workflow', () => {
     expect(await screen.findByText(/1 Gio/)).toBeVisible();
   });
 
+  it('shows a bilingual historical median using only comparable successful measurements', async () => {
+    const { mount, state } = runtime();
+    const status = {
+      phase: 'verifying' as const, eco_requested: false, eco_active: false, profile: job.profile,
+      activity: { component: null, building: 0, downloading: 0, built: 2, expected: 2 },
+      host: { cpu_percent: null, temperature_c: null, memory_used_bytes: null, memory_total_bytes: null,
+        power_w: null, power_source: null },
+    };
+    let sequence = 0;
+    const past = (seconds: number, patch: Partial<Job> = {}): Job => ({
+      ...job, id: 'past-' + ++sequence, state: 'succeeded',
+      status: { ...status, elapsed_secs: seconds }, ...patch,
+    });
+    state.jobs = [
+      past(7300), past(60), past(100),
+      past(80, { status: { ...status, elapsed_secs: 80, eco_active: true } }),
+      past(10, { status: { ...status, elapsed_secs: 10, eco_requested: true } }),
+      past(20, { status: { ...status, elapsed_secs: 20, eco_requested: true, eco_active: true } }),
+      past(1, { path: root + '/other' }), past(2, { profile: 'other' }), past(3, { incremental: true }),
+      past(4, { state: 'cancelled' }), past(5, { lock_sha256: 'c'.repeat(64) }), past(6, { status: null }),
+      past(7, { state: 'failed' }), past(8, { state: 'interrupted' }), past(0),
+    ];
+    mount();
+    await prepare();
+    expect(screen.getByText('Durée médiane observée', { exact: false })).toHaveTextContent('1 min 30 s');
+    expect(screen.getByText(/4 constructions comparables/)).toHaveTextContent('sans garantie');
+    click('English');
+    expect(screen.getByText(/Median historical duration/)).toHaveTextContent('1 min 30 s');
+    expect(screen.getByText(/4 comparable successful builds/)).toHaveTextContent('not guaranteed');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Temporary power saver/ }));
+    expect(screen.queryByText(/Median historical duration/)).toBeNull();
+    expect(screen.getByText(/needs three comparable/)).toBeVisible();
+  });
+
+  it.each([
+    ['evaluating', 'Évaluation', 'Evaluating'],
+    ['protecting', 'Protection des composants', 'Protecting components'],
+    ['imaging', 'Construction de l’image', 'Building the image'],
+  ])('translates the most recent %s event in the follow shortcut', (phase, fr, en) => {
+    const current = { ...job, events: [...job.events, { phase, elapsed: 3 }] };
+    const view = render(<Follow job={current} language="fr" onClick={vi.fn()} />);
+    expect(button(/Suivre la construction/)).toHaveTextContent(fr);
+    view.rerender(<Follow job={current} language="en" onClick={vi.fn()} />);
+    expect(button(/Follow build/)).toHaveTextContent(en);
+  });
+
   it('previews separately, starts a shared job, follows it after reopening and targets cancellation', async () => {
     const { mount, calls } = runtime();
     const first = mount();
     await prepare();
+    expect(screen.getByText(/après trois constructions comparables/)).toBeVisible();
+    expect(screen.queryByText(/Durée médiane observée/)).toBeNull();
     click('Prévoir la construction');
     await screen.findByText('27');
     expect(screen.getByText('Inconnu')).toBeVisible();

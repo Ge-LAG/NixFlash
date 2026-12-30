@@ -68,7 +68,7 @@ export function Follow({ job, language, onClick }: { job: Job; language: Languag
   return <button className="follow" onClick={onClick}>
     <span>{l('Suivre la construction', 'Follow build')} →</span>
     <strong>{job.profile}</strong>
-    <code>{job.revision.slice(0, 10)} · {phaseLabel(job.status?.phase ?? job.state, language)}</code>
+    <code>{job.revision.slice(0, 10)} · {phaseLabel(job.events[job.events.length - 1]?.phase ?? job.status?.phase ?? job.state, language)}</code>
   </button>;
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { remember, usePreferences, type Recent } from './preferences';
-import { Help, local, PreferencesPanel, Prerequisites, Recents, ForecastPanel } from './Workbench';
+import { Help, HistoricalDuration, local, PreferencesPanel, Prerequisites, Recents, ForecastPanel } from './Workbench';
 import { CloseGuard, Follow, ImagePanel, OperationsPanel, useOperations } from './Operations';
 import type { BuildRequest, Forecast, Job, Update, Verified } from './services/desktop';
 import { ImageCatalog } from './Images';
@@ -581,6 +581,7 @@ export default function App({ service: initialService = defaultService }: AppPro
                 {!canKeep && <p>{l('Prévision système et image réservée aux profils Pi 5 compatibles.',
                   'System and image preview requires a compatible Pi 5 profile.')}</p>}
                 {forecast && <ForecastPanel forecast={forecast} language={language} />}
+                {request && !operations.offline && <HistoricalDuration jobs={operations.jobs} request={request} language={language} />}
               </div>
             </>}
             {duplicate ? <Follow job={duplicate} language={language} onClick={() => follow(duplicate)} /> :
