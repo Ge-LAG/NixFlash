@@ -91,7 +91,36 @@ with tempfile.TemporaryDirectory() as work:
     created = call("init", local_authority=True)
     first = call("save", id=entries[0], include_sources=True)["saved"]
     second = call("save", id=entries[1])["saved"]
-    third = call("save", id=entries[2])["saved"]
+    if DAEMON:
+        third = call("save", id=entries[2])["saved"]
+    else:
+        original_run = vault.Vault.run
+
+        def interrupt(self, *args, **kwargs):
+            if args[0] == "tag":
+                raise InterruptedError()
+            return original_run(self, *args, **kwargs)
+
+        with patch.object(vault.Vault, "run", interrupt):
+            try:
+                call("save", id=entries[2])
+            except InterruptedError:
+                pass
+            else:
+                raise AssertionError("Expected interrupted publication")
+
+        def recovery(action, **kwargs):
+            return storage.handle(dict(repository=str(vault_path), action=action, **kwargs))
+
+        status = recovery("list")
+        assert len(status["preparing"]) == 1 and len(status["snapshots"]) == 2
+        candidate = status["preparing"][0]
+        refused(recovery, "plan", snapshot=first)
+        refused(recovery, "finish_backup", snapshot=candidate, confirm=first)
+        finished = recovery("finish_backup", snapshot=candidate, confirm=candidate)
+        assert not finished["preparing"] and len(finished["snapshots"]) == 3
+        third, = set(finished["snapshots"]) - {first, second}
+        print("Recovered interrupted publication after full verification.", flush=True)
     stats = call("stats")["stats"]
     assert stats["unique_paths"] == 6 and stats["saved_bytes"] > 0
     print("Vault metrics (synthetic NAR only)", json.dumps(stats, sort_keys=True), flush=True)
@@ -165,6 +194,8 @@ with tempfile.TemporaryDirectory() as work:
     assert (Path(systems[2]) / "value").read_text().endswith("three")
     print("Reinstalled key and verified restoration independently of clone and previous catalogue.", flush=True)
     pack = next(file for file in (vault_path / "data").rglob("*") if file.is_file())
+    assert not pack.is_symlink() and pack.resolve().is_relative_to(vault_path / "data")
+    pack.chmod(0o600)
     with pack.open("r+b") as output:
         first_byte = output.read(1)
         output.seek(0)

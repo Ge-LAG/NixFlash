@@ -31,6 +31,8 @@ interface Status {
   replicas: Mirror[];
   plan: Preview | null;
   pending: string | null;
+  preparing?: string[];
+  journal?: { action: string; at: number; item: string | null }[];
   queue: Record<string, number>;
 }
 
@@ -44,6 +46,7 @@ function Destinations({ language, repository, busy, command, run }: Props) {
   const [selected, setSelected] = useState('');
   const [failure, setFailure] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [finish, setFinish] = useState('');
   const [detach, setDetach] = useState('');
   const plan = data?.plan;
   const target = plan?.snapshot ?? data?.pending;
@@ -76,6 +79,7 @@ function Destinations({ language, repository, busy, command, run }: Props) {
     setFailure('');
     setConfirmation('');
     setDetach('');
+    setFinish('');
     try {
       if (action === 'add') {
         const folder = await command('picker', { kind: 'folder', title: l('Dossier de sauvegarde', 'Backup folder') });
@@ -118,11 +122,32 @@ function Destinations({ language, repository, busy, command, run }: Props) {
             </button>}
           </div>
         </article>)}
+        {data.journal?.length ? <details>
+          <summary>{l('Historique technique local', 'Local technical history')}</summary>
+          <ol>{data.journal.map((event, i) => <li key={i}>{date(event.at)} · <code>{event.action} {event.item?.slice(0, 16)}</code></li>)}</ol>
+        </details> : null}
+        {data.preparing?.map(id => <article key={id} role="alert">
+          <h4>{l('Sauvegarde interrompue', 'Interrupted backup')}</h4>
+          <code className="path">{id}</code>
+          <p>{l('Copie et nettoyage bloqués. Un contrôle complet précède la publication. En cas d’échec, conservez le dépôt intact.',
+            'Copy and cleanup blocked. Publication requires a full check. If it fails, keep the repository intact.')}</p>
+          {data.authority && !data.pending && data.preparing?.length === 1 && <>
+            <label className="field">{l('Saisissez les douze premiers caractères pour publier', 'Enter the first twelve characters to publish')}
+              <input value={finish} maxLength={12} autoComplete="off" onChange={event => setFinish(event.target.value)} />
+            </label>
+            <button className="secondary" disabled={finish !== id.slice(0, 12)}
+              onClick={() => send('finish_backup', { snapshot: id, confirm: id })}>
+              {l('Vérifier et terminer la sauvegarde', 'Verify and finish backup')}
+            </button>
+          </>}
+        </article>)}
         <h4>{l('Nettoyage sélectif des instantanés', 'Selective snapshot cleanup')}</h4>
         {!data.authority ? <p>{l('Purge bloquée. Seul l’ordinateur qui a créé un dépôt de référence local peut le nettoyer.',
           'Pruning is blocked. Only the creator of a local authoritative repository can clean it up.')}</p> : <>
           <p>{l('Le contrôle relit toutes les données et peut être long. Le délai de grâce conserve les instantanés restaurables. Aucune suppression ne se déclenche à son expiration.',
             'Checks read all data and may take time. Snapshots remain restorable during the grace period. Expiry never triggers deletion.')}</p>
+          <p>{l('La purge Restic examine tout le dépôt et peut aussi retirer des blocs orphelins issus de sauvegardes interrompues.',
+            'Restic scans the whole repository and may also prune orphaned blocks from interrupted backups.')}</p>
           {data.pending ? <p role="alert">{l('Nettoyage interrompu. La reprise vérifie les versions conservées et peut terminer la purge des objets de la version retirée.', 'Interrupted cleanup. Resume checks every retained version and may finish pruning objects of the removed snapshot.')}</p> :
           <div className="build-row">
             <label className="field">{l('Identifiant de l’instantané', 'Snapshot ID')}

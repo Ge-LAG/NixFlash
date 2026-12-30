@@ -272,6 +272,38 @@ def replica(repo, root, state, request):
         raise
 
 
+def preparing(repo):
+    rows = json.loads(repo.run("snapshots", "--json"))
+    return [row["id"] for row in rows if vault.PENDING in (row.get("tags") or [])
+            and HEX.fullmatch(row["id"])]
+
+
+def finish_backup(repo, state, target, confirm):
+    # A tag change gives Restic a new snapshot ID. Only a single, complete
+    # candidate with a distinct nonce may be promoted. No data is forgotten.
+    require(not state["transaction"] and confirm == target and preparing(repo) == [target])
+    require(index(repo.inventory()) == state["expected"])
+    require(len(repo.snapshots()) == len(state["expected"]) + 1)
+    repo.run("check", "--read-data")
+    meta = repo.verify(target)
+    nonce = meta["nonce"]
+    rows = [r for r in repo.snapshots() if nonce in (r.get("tags") or [])]
+    require(len(rows) == 1 and rows[0]["id"] == target
+            and set(rows[0]["tags"]) == {vault.PENDING, nonce})
+    require(index(repo.inventory()) == state["expected"] and preparing(repo) == [target])
+    repo.run("tag", "--remove", vault.PENDING, "--add", vault.READY, target)
+    records = checked(repo)
+    updated = index(records)
+    require(state["expected"].items() <= updated.items())
+    added = set(updated) - set(state["expected"])
+    require(len(added) == 1 and records[next(iter(added))] == meta)
+    state["expected"] = updated
+    evidence(state, records)
+    for link in state["replicas"].values():
+        link["state"] = "pending"
+    commit(repo, state, "finished_backup", next(iter(added)))
+
+
 def handle(req):
     root = canonical(req["repository"])
     repo = vault.Vault(root)
@@ -286,7 +318,9 @@ def handle(req):
     elif action != "list":
         require(local, "storage_readonly")
         target = req.get("snapshot", "")
-        if action == "resume":
+        if action == "finish_backup":
+            finish_backup(repo, state, target, req.get("confirm"))
+        elif action == "resume":
             tx = state["transaction"]
             require(tx and req.get("confirm") == tx["target"], "storage_selection")
             complete(repo, state)
@@ -320,12 +354,12 @@ def handle(req):
     links = []
     for key, entry in state["replicas"].items():
         status = entry["state"] if Path(entry["path"]).is_dir() else "unavailable"
-        if status == "verified_local" and action not in ("copy", "verify"):
+        if status == "verified_local" and (action not in ("copy", "verify") or req.get("destination") != key):
             status = "review"
         links.append(dict(id=key, path=entry["path"], state=status, verified_at=entry["verified_at"],
                           verified_remote=False))
     pending = state["transaction"]
     return dict(repository_id=repo.id, authority=local, replicas=links, queue=state["queue"],
                 pending=pending["target"] if pending else None, plan=preview,
-                journal=state["journal"][-20:],
+                journal=state["journal"][-20:], preparing=preparing(repo),
                 snapshots=sorted(state["expected"] if local else repo.inventory()))

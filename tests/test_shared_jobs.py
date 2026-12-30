@@ -154,6 +154,11 @@ class SharedJobs(unittest.TestCase):
                 child.kill()
             child.communicate(timeout=10)
 
+    def test_lifecycle_embedded_dispatch_with_empty_catalogue(self):
+        result = sp.run([self.cli, "lifecycle", "images", "projects"], input=b"{}",
+                        cwd=self.home, env=self.env, stdout=sp.PIPE, check=True, timeout=20)
+        self.assertEqual(json.loads(result.stdout), {"projects": []})
+
     def test_follow_duplicate_cancel_and_verify_in_fresh_processes(self):
         with self.worker("slow") as (child, control, first, args):
             self.assertEqual(self.read("jobs", first)["state"], "running")
