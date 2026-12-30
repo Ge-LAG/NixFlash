@@ -122,6 +122,15 @@ class Usb(unittest.TestCase):
             usb.write(self.bus, latest)
         self.assertEqual(self.bus.opened, 0)
 
+    def test_dismiss_is_capability_bound(self):
+        plan = self.plan()
+        usb.handle(dict(action="dismiss", token="other"))
+        self.assertTrue((usb.state_dir() / "plan.json").exists())
+        usb.handle(dict(action="dismiss", token=plan["token"]))
+        with self.assertRaises(cache.Refused):
+            usb.write(self.bus, plan)
+        self.assertEqual(self.bus.opened, 0)
+
     def test_refuse_changed_source_or_replug(self):
         plan = self.plan()
         self.sysfs["seq"] += 1

@@ -59,6 +59,7 @@ export function UsbWriter({ image, recorded, ...props }: LifecycleProps & { imag
     review(undefined);
     select('');
     setInventory(undefined);
+    if (plan) await command('lifecycle', { area: 'usb', action: 'dismiss', token: plan.token });
     setStep(l('Recherche des clés amovibles…', 'Looking for removable drives…'));
     try {
       const result = await command('lifecycle', { area: 'usb', action: 'list' });
@@ -113,7 +114,7 @@ export function UsbWriter({ image, recorded, ...props }: LifecycleProps & { imag
       'Disconnect backup disks. Insert a dedicated flash drive and unmount its volumes without removing it. Creating the drive does not install anything on the PC.')}</p>
     {!recorded && !active && !success && <label className="field">{l('Export absent de l’historique. Saisissez un SHA-256 obtenu indépendamment de ce fichier.',
       'Export missing from history. Enter a SHA-256 obtained independently of this file.')}
-      <input value={trusted} onChange={event => { trust(event.target.value.trim()); review(undefined); }}
+      <input disabled={!!plan} value={trusted} onChange={event => { trust(event.target.value.trim()); review(undefined); }}
         autoComplete="off" spellCheck={false} />
     </label>}
     {!active && <button className="primary" disabled={busy || !valid} onClick={scan}>
@@ -129,7 +130,7 @@ export function UsbWriter({ image, recorded, ...props }: LifecycleProps & { imag
         <legend>{l('Quel support effacer ?', 'Which drive should be erased?')}</legend>
         {inventory.drives.map(drive => <label key={drive.id} className="consent">
           <input type="radio" name="usb-target" value={drive.id} checked={drive.id === selection}
-            disabled={busy || drive.bytes < bytes} onChange={() => { select(drive.id); review(undefined); }} />
+            disabled={busy || !!plan || drive.bytes < bytes} onChange={() => { select(drive.id); review(undefined); }} />
           <span>{describe(drive)}{drive.bytes < bytes && <strong> · {l('Capacité insuffisante', 'Too small')}</strong>}</span>
         </label>)}
       </fieldset>}
@@ -138,7 +139,10 @@ export function UsbWriter({ image, recorded, ...props }: LifecycleProps & { imag
       </button>}
     </>}
     {plan && target && valid && <Confirmation key={plan.token} language={language} phrase={plan.phrase}
-      dismiss={() => review(undefined)} confirm={write}
+      dismiss={() => perform(async () => {
+        review(undefined);
+        await command('lifecycle', { area: 'usb', action: 'dismiss', token: plan.token });
+      })} confirm={write}
       title={l('Effacer la clé et écrire l’ISO', 'Erase drive and write ISO')}
       explanation={describe(target) + ' — ' + image.manifest.profile_name + ' · ' + size(bytes, language) + '. ' +
         l('Toutes les partitions et données de cette clé peuvent être perdues. Vérifiez le modèle et la capacité. Confirmation valable 5 minutes.',

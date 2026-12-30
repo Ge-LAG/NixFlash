@@ -62,7 +62,7 @@ describe('UEFI installation media', () => {
     await prepare();
     fireEvent.click(button('Refresh drives'));
     await waitFor(() => expect(screen.queryByText(phrase)).not.toBeInTheDocument());
-    expect(calls.map(c => c.action)).toEqual(['list', 'preview', 'list']);
+    await waitFor(() => expect(calls.map(c => c.action)).toEqual(['list', 'preview', 'dismiss', 'list']));
     expect(screen.queryByRole('button', { name: 'Review selection' })).not.toBeInTheDocument();
   });
 

@@ -112,7 +112,7 @@ def candidate(objects, obj):
             or "thumb" in drive.get("MediaCompatibility", []))
     serial = str(drive["Serial"]).strip()
     model = label(drive["Model"])
-    require(model and serial and not re.fullmatch(r"0+", serial)
+    require(model and label(serial) and not re.fullmatch(r"0+", serial)
             and not re.search(r"\b(SSD|NVME|HDD)\b", model, re.I))
     number = int(block["DeviceNumber"])
     dev = kernel(number)
@@ -327,6 +327,12 @@ def handle(req):
     if req["action"] == "progress":
         value = images.read_json(state_dir() / "progress.json", {})
         return value if value and req.get("token") == value["token"] else {}
+    if req["action"] == "dismiss":
+        path = state_dir() / "plan.json"
+        plan = images.read_json(path, {})
+        if plan and req.get("token") == cache.digest(cache.encode(plan)):
+            path.unlink()
+        return {}
     if req["action"] == "write":
         return write(None, req)
     bus = UDisks()

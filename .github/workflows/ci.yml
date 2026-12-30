@@ -70,6 +70,11 @@ jobs:
       - name: Python tests
         if: ${{ !cancelled() }}
         run: python -m unittest discover -s tests -v
+      - name: Boot the synthetic installer through a read-only virtual USB drive
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y --no-install-recommends xorriso mtools dosfstools isolinux grub-efi-amd64-bin ovmf qemu-system-x86
+          bash tests/uefi_fixture.sh
       - name: Diff hygiene
         if: ${{ !cancelled() }}
         run: |
