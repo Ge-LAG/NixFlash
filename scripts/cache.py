@@ -25,11 +25,16 @@ PROFILE = r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}"
 STORE = r"/nix/store/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+"
 MAGIC = b"NIXFLASH-CACHE-1\n"
 BLOCK = 1024 * 1024
-ACTIONS = ("inspect_manifest", "list", "probe", "protect", "pin", "release", "archive", "verify", "restore", "unpack")
+ACTIONS = ("inspect_manifest", "list", "probe", "protect", "pin", "release", "archive", "verify", "restore", "unpack",
+           "compare", "check_key", "restore_key", "progress", "archive_build", "restore_admin")
 SYSTEM = "/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/bin:/bin"
 
 
 class Refused(Exception):
+    pass
+
+
+class SignatureRefused(Refused):
     pass
 
 
@@ -93,7 +98,7 @@ def run(*cmd, cwd="/", error="Commande refusée. Vérifier les outils et le maga
     result = sp.run([tool(cmd[0]), *cmd[1:]], cwd=cwd, input=data or b"",
                     stdout=sp.PIPE, stderr=sp.PIPE, env=environment(), timeout=timeout)
     if result.returncode and b"signature" in result.stderr.lower():
-        raise Refused("Signature refusée par Nix. Consulter la procédure multi-utilisateur du guide Caches.")
+        raise SignatureRefused("Signature refusée par Nix. Consulter la procédure multi-utilisateur du guide Caches.")
     require(result.returncode == 0, error)
     return result.stdout
 
@@ -209,16 +214,228 @@ def validate(item):
 def summarize(rows, usage):
     counts = Counter(k for sizes in usage.values() for k in sizes)
     sizes = {k: n for group in usage.values() for k, n in group.items()}
+    require(all(sizes[k] == n for group in usage.values() for k, n in group.items()),
+            "Tailles NAR contradictoires. Actualiser le catalogue.")
     for row in rows:
         group = usage[row["id"]]
         row.update(present=bool(group), paths=len(group), bytes=sum(group.values()),
-                   shared_bytes=sum(n for k, n in group.items() if counts[k] > 1))
+                   shared_bytes=sum(n for k, n in group.items() if counts[k] > 1),
+                   exclusive_bytes=sum(n for k, n in group.items() if counts[k] == 1))
     return sum(sizes.values())
+
+
+def compare(rows, usage, baseline, target):
+    require(baseline != target and baseline in usage and target in usage,
+            "Sélectionner deux versions distinctes du même catalogue.")
+    by_id = {row["id"]: row for row in rows}
+    left, right = by_id[baseline], by_id[target]
+    require(left["profile"] == right["profile"], "Comparer deux versions du même profil.")
+    a, b = usage[baseline], usage[target]
+    require(a and b, "Restaurer les deux systèmes avant de les comparer.")
+    common = a.keys() & b.keys()
+    require(all(a[k] == b[k] for k in common), "Inventaires Nix incompatibles.")
+
+    def group(keys, inventory):
+        return dict(paths=sorted(keys), count=len(keys), bytes=sum(inventory[k] for k in keys))
+
+    shared = group(common, a)
+    return dict(baseline=baseline, target=target, lock_changed=left["lock_sha256"] != right["lock_sha256"],
+                shared=shared, added=group(b.keys() - a.keys(), b), removed=group(a.keys() - b.keys(), a),
+                delta_bytes=sum(b.values()) - sum(a.values()),
+                reuse_fraction=shared["bytes"] / sum(b.values()) if sum(b.values()) else None,
+                shared_path_fraction=len(common) / len(b))
+
+
+def job_results(repo):
+    """Match successful local exports only. History is optional and may predate these fields."""
+    folder = Path.home() / ".local/share/nixflash/jobs-v1"
+    if not folder.is_dir() or folder.resolve() != folder:
+        return {}
+    st = folder.stat()
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        return {}
+    results = {}
+    for file in folder.glob("*.json"):
+        if not re.fullmatch(r"[a-f0-9]{32}", file.stem):
+            continue
+        try:
+            if regular(file).stat().st_size > 512 * 1024:
+                continue
+            job = json.loads(file.read_bytes())
+            if job["state"] != "succeeded" or job["path"] != str(repo):
+                continue
+            data = job["manifest"]
+            key = (job["profile"], job["revision"], job["lock_sha256"])
+            if key != (data["profile_id"], data["source_revision"], data["lock_sha256"]):
+                continue
+            stamp = job["started"]
+            if type(stamp) is not int or not 0 <= stamp < 2 ** 40 or stamp <= results.get(key, {}).get("started", -1):
+                continue
+            observed = dict(started=stamp)
+            seconds = (job.get("status") or {}).get("elapsed_secs")
+            if type(seconds) is int and 0 <= seconds < 2 ** 53:
+                observed["elapsed_secs"] = seconds
+            size = data["size_bytes"]
+            if type(size) is int and 0 < size < 2 ** 53:
+                observed["image_bytes"] = size
+            # Only stat already exported regular files. Never read or launch an image here.
+            try:
+                image = regular(Path(job["location"]["image_path"]))
+                if image.stat().st_size == size:
+                    observed["image_free_bytes"] = shutil.disk_usage(image.parent).free
+            except (OSError, KeyError, TypeError, Refused, RuntimeError):
+                pass
+            results[key] = observed
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, Refused, RuntimeError):
+            continue
+    return results
 
 
 def capacity(folder, estimate):
     require(shutil.disk_usage(folder).free > estimate + 64 * BLOCK,
             "Espace libre insuffisant pour l’opération et ses fichiers temporaires.")
+
+
+def private_bytes(path):
+    """No followed links, hard links, FIFOs or oversized secret material."""
+    regular(path)
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        st = os.fstat(source.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1
+                and st.st_mode & 0o077 == 0 and 0 < st.st_size < 4096,
+                "Fichier de clé privé requis (mode 0600, sans lien).")
+        data = source.read(4096)
+        require(len(data) == st.st_size)
+        return data
+
+
+def auth_key(data):
+    lines = data.splitlines()
+    require(lines and re.fullmatch(rb"# nixflash-auth-v1 [0-9a-f]{64}", lines[0])
+            and len([line for line in lines if line and not line.startswith(b"#")]) == 1
+            and any(line.startswith(b"AGE-SECRET-KEY-") for line in lines),
+            "Clé de cache invalide ou incomplète.")
+    return bytes.fromhex(lines[0].decode().split()[-1])
+
+
+class Progress:
+    """One opaque capability per request. No paths or credentials in progress files."""
+    def __init__(self, folder, token=""):
+        require(not token or re.fullmatch(HEX, token), "Identifiant de suivi invalide.")
+        self.file = folder / ("progress-" + token) if token else None
+        self.last = None
+
+    def read(self):
+        if not self.file or not self.file.exists():
+            return {}
+        return json.loads(private_bytes(self.file))
+
+    def __call__(self, phase, complete=0, total=0):
+        if not self.file:
+            return
+        now = time.monotonic()
+        if self.last and self.last[0] == phase and complete < total and now - self.last[1] < .35:
+            return
+        self.last = (phase, now)
+        with tempfile.NamedTemporaryFile(dir=self.file.parent, delete=False) as f:
+            try:
+                f.write(encode(dict(phase=phase, complete=complete, total=total)))
+                f.flush()
+                os.replace(f.name, self.file)
+            finally:
+                Path(f.name).unlink(missing_ok=True)
+
+    def close(self):
+        if self.file and self.last:
+            self.file.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def operations_lock():
+    """Exclude incompatible desktop and CLI builds before acquiring the cache lock."""
+    directory = private(Path.home() / ".local/share/nixflash/jobs-v1")
+    fd = os.open(directory / "active.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as handle:
+        st = os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid()
+                and st.st_nlink == 1 and not st.st_mode & 0o077)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Refused("Une construction ou une opération de cache est en cours.") from None
+        yield
+
+
+def external_copy(source, folder, repo, progress):
+    """Only copy the verified encrypted file. No key, staging cache or signing material."""
+    require(folder.is_absolute() and folder.resolve(strict=True) == folder
+            and folder.is_dir() and not folder.is_relative_to(repo)
+            and not folder.is_relative_to(Path.home() / ".config/nixflash"),
+            "Choisir un dossier distinct du clone et du dossier de clé.")
+    size = regular(source).stat().st_size
+    capacity(folder, size)
+    # Exclusive publication on filesystems without hardlinks, including exchange drives.
+    # An interrupted external file must be verified before use, as for any external copy.
+    with contextlib.ExitStack() as context:
+        dfd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        context.callback(os.close, dfd)
+        require(Path(f"/proc/self/fd/{dfd}").resolve() == folder)
+        fd = os.open(source.name, os.O_NOFOLLOW | os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600, dir_fd=dfd)
+        with os.fdopen(fd, "w+b") as output, source.open("rb") as reader:
+            expected = hashlib.sha256()
+            while chunk := reader.read(BLOCK):
+                output.write(chunk)
+                expected.update(chunk)
+                progress("copy", output.tell(), size)
+            output.flush()
+            os.fsync(output.fileno())
+            output.seek(0)
+            actual = hashlib.sha256()
+            while chunk := output.read(BLOCK):
+                actual.update(chunk)
+                progress("readback", output.tell(), size)
+            require(actual.digest() == expected.digest() and output.tell() == size)
+            require(os.path.samestat(os.fstat(fd), os.stat(source.name, dir_fd=dfd, follow_symlinks=False)))
+    return str(folder / source.name)
+
+
+def system_executable(*paths):
+    # Only conventional, administrator-controlled absolute paths. Never consult PATH.
+    for path in paths:
+        try:
+            candidate = Path(path).resolve(strict=True)
+            if not candidate.is_file() or not os.access(candidate, os.X_OK):
+                continue
+            for part in (candidate, *candidate.parents):
+                st = part.lstat()
+                sticky = stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX
+                if st.st_uid or stat.S_ISLNK(st.st_mode) or (st.st_mode & 0o022 and not sticky):
+                    break
+            else:
+                return str(candidate)
+        except (OSError, RuntimeError):
+            continue
+    raise Refused("Outil système sécurisé indisponible. Consulter le guide Caches.")
+
+
+def authorized_import(folder, signer, path):
+    # Only available following a failed ordinary import in this same invocation.
+    # No shell, user script, GUI, ambient PATH or permanent Nix option is elevated.
+    require(folder.resolve(strict=True) == folder and folder.name == "cache"
+            and folder.is_relative_to(Path.home() / ".local/share/nixflash/cache-v1")
+            and folder.is_dir() and folder.stat().st_uid == os.getuid()
+            and not folder.stat().st_mode & 0o077
+            and re.fullmatch(r"nixflash-[0-9a-f]{24}:[A-Za-z0-9+/]{43}=", signer)
+            and re.fullmatch(STORE, path) and "?" not in path)
+    pkexec = system_executable("/run/wrappers/bin/pkexec", "/usr/bin/pkexec")
+    binary = system_executable("/run/current-system/sw/bin/nix", "/usr/bin/nix")
+    command = [pkexec, "--disable-internal-agent", binary,
+               "--extra-experimental-features", "nix-command", "--offline",
+               "--option", "require-sigs", "true", "--option", "trusted-public-keys", signer,
+               "--option", "substitute", "false", "copy", "--from", folder.as_uri(), path]
+    result = sp.run(command, cwd="/", env={"PATH": SYSTEM, "LC_ALL": "C.UTF-8"},
+                    stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=86400)
+    require(result.returncode == 0, "Import administrateur refusé ou annulé.")
 
 
 class Catalog:
@@ -230,6 +447,7 @@ class Catalog:
         self.roots = private(self.directory / "roots")
         self.archives = private(self.directory / "archives")
         self.key = home / ".config/nixflash/cache.agekey"
+        self.progress = Progress(self.directory)
 
     @contextlib.contextmanager
     def locked(self):
@@ -279,15 +497,18 @@ class Catalog:
                 "Confirmer le début de l’identifiant d’une protection active.")
         (self.roots / item["id"]).unlink()
 
-    def inventory(self):
+    def inventory(self, pair=None):
         rows, usage, archives, measured = [], {}, [], {}
+        jobs = job_results(self.repo)
         for file in sorted(self.directory.glob("*.json")):
             item = self.read(file.stem)
             path = item["path"]
             if path not in measured:
                 measured[path] = measure(path)
             usage[item["id"]] = measured[path]
-            rows.append(dict(item, protected=self.protected(item)))
+            row = dict(item, protected=self.protected(item), registered=int(file.stat().st_mtime))
+            row.update(jobs.get((item["profile"], item["revision"], item["lock_sha256"]), {}))
+            rows.append(row)
         for file in sorted(self.archives.glob("*.nfc"), reverse=True):
             token = file.name.split("-")[-1][:-4]
             if token not in usage or file.is_symlink() or not file.is_file():
@@ -295,33 +516,90 @@ class Catalog:
             item = self.read(token)
             archives.append(dict(file=str(file), bytes=file.stat().st_size, id=token,
                                  profile=item["profile"], revision=item["revision"]))
-        return dict(entries=rows, total_bytes=summarize(rows, usage), archives=archives,
-                    free_bytes=shutil.disk_usage("/nix/store").free,
-                    key_path=str(self.key), archive_dir=str(self.archives))
+        rows.sort(key=lambda row: row["registered"], reverse=True)
+        total = summarize(rows, usage)
+        for row in rows:
+            own = [a for a in archives if a["id"] == row["id"]]
+            if own:
+                row["archive_bytes"] = own[0]["bytes"]
+        result = dict(entries=rows, total_bytes=total, archives=archives,
+                      shared_bytes=total - sum(r["exclusive_bytes"] for r in rows),
+                      free_bytes=shutil.disk_usage("/nix/store").free,
+                      archive_free_bytes=shutil.disk_usage(self.archives).free,
+                      key_state=self.key_state(), key_path=str(self.key), archive_dir=str(self.archives))
+        if pair:
+            result["comparison"] = compare(rows, usage, *pair)
+        return result
+
+    def key_state(self):
+        if not os.path.lexists(self.key):
+            return "missing" if os.path.lexists(self.base / "key-id") else "new"
+        try:
+            self.keys()
+            return "ready" if (self.base / "key-id").exists() else "unbound"
+        except (OSError, ValueError, Refused, RuntimeError):
+            return "invalid"
+
+    def recover_key(self, filename, archive, confirm, install):
+        # The desktop only sees a confirmation token, never the secret or its marker.
+        marker = self.base / "key-id"
+        require(not os.path.lexists(self.key), "Une clé existe déjà. Aucun remplacement autorisé.")
+        content = private_bytes(Path(filename))
+        secret = auth_key(content)
+        require(re.fullmatch(rb"age1[a-z0-9]+", run("age-keygen", "-y", data=content).strip()),
+                "Identité age non valide.")
+        evidence = digest(content)
+        if os.path.lexists(marker):
+            require(hmac.compare_digest(private_bytes(marker), evidence.encode()),
+                    "La clé de sauvegarde ne correspond pas à key-id.")
+            source = "marker"
+        else:
+            require(archive.endswith(".nfc"), "Sans key-id, sélectionner aussi une archive de confiance.")
+            # A new account has no reference. Prove possession by fully authenticating
+            # and decrypting the selected archive with a temporary private key copy.
+            with tempfile.TemporaryDirectory(dir=self.directory) as tmp:
+                original = self.key
+                try:
+                    self.key = Path(tmp) / "candidate"
+                    publish(self.key, content)
+                    _, _, fingerprint, _ = self.open_archive(Path(archive), Path(tmp) / "test", "", False)
+                finally:
+                    self.key = original
+            source = "archive:" + fingerprint
+        proof = hmac.new(secret, encode(["key-recovery", filename, evidence, source]), "sha256").hexdigest()
+        if install:
+            require(re.fullmatch(HEX, confirm) and hmac.compare_digest(proof, confirm),
+                    "La clé ou la preuve de vérification a changé.")
+            private(self.key.parent)
+            if not os.path.lexists(marker):
+                publish(marker, evidence.encode())
+            publish(self.key, content)
+            require(self.key_state() == "ready", "Contrôler la clé restaurée et key-id.")
+            return {}
+        return dict(key_proof=proof, key_evidence=source.split(":")[0])
 
     def keys(self, create=False):
         marker = self.base / "key-id"
         if create and not self.key.exists():
-            require(not marker.exists(), "Clé absente. Restaurer la clé sauvegardée avant de continuer.")
+            require(not os.path.lexists(marker) and not os.path.lexists(self.key),
+                    "Clé absente. Restaurer la clé sauvegardée avant de continuer.")
             private(self.key.parent)
             identity = run("age-keygen")
             require(b"AGE-SECRET-KEY-" in identity)
             publish(self.key, b"# nixflash-auth-v1 " + secrets.token_hex(32).encode() + b"\n" + identity)
         require(self.key.exists(), "Clé de cache absente. Restaurer la sauvegarde séparée.")
-        st = regular(self.key).stat()
-        require(st.st_uid == os.getuid() and st.st_mode & 0o077 == 0 and st.st_size < 4096,
-                "La clé de cache doit être privée (mode 0600).")
-        content = self.key.read_bytes()
-        first = content.splitlines()[0]
-        require(re.fullmatch(rb"# nixflash-auth-v1 [0-9a-f]{64}", first), "Clé de cache invalide.")
-        if marker.exists():
-            require(regular(marker).read_text() == digest(content), "Clé de cache différente de l’original.")
+        content = private_bytes(self.key)
+        secret = auth_key(content)
+        if os.path.lexists(marker):
+            require(hmac.compare_digest(private_bytes(marker), digest(content).encode()),
+                    "Clé de cache différente de l’original.")
         elif create:
             publish(marker, digest(content).encode())
-        return bytes.fromhex(first.decode().split()[-1])
+        return secret
 
     def archive(self, item):
         require(self.protected(item), "Protéger cette version avant de l’archiver.")
+        self.progress("measure")
         sizes = measure(item["path"])
         require(sizes, "Système absent du store.")
         total = sum(sizes.values())
@@ -342,6 +620,7 @@ class Catalog:
             run("nix-store", "--generate-binary-cache-key", key_name, secret, public)
             signing_key = public.read_text().strip()
             uri = cache.as_uri() + "?compression=zstd&secret-key=" + secret.as_uri()[7:]
+            self.progress("compress")
             nix("copy", "--to", uri, item["path"],
                 timeout=86400, error="Export Nix interrompu. Contrôler l’espace disponible.")
             secret.unlink()
@@ -350,7 +629,8 @@ class Catalog:
                     "Le cache produit ne contient pas les signatures requises.")
             require(len(list(cache.glob("*.narinfo"))) == len(sizes), "Export Nix incomplet.")
             meta = dict(format=1, entry=item, sizes=sizes, files={}, signing_key=signing_key)
-            for file in files:
+            for index, file in enumerate(files):
+                self.progress("hash", index, len(files))
                 rel = str(file.relative_to(cache))
                 require(cache_name(rel) and regular(file), "Fichier de cache inattendu.")
                 meta["files"][rel] = [file.stat().st_size, hashfile(file)]
@@ -363,10 +643,12 @@ class Catalog:
                 with stream(["age", "-r", recipient], stdout=output, stdin=sp.PIPE) as age:
                     with tarfile.open(fileobj=age.stdin, mode="w|", format=tarfile.GNU_FORMAT) as tar:
                         tar.add(manifest, "catalog.json", recursive=False)
-                        for file in files:
+                        for index, file in enumerate(files):
+                            self.progress("encrypt", index, len(files))
                             tar.add(file, str(file.relative_to(cache)), recursive=False)
                     age.stdin.close()
                 output.seek(len(MAGIC) + 32)
+                self.progress("seal")
                 tag = authenticate(output, mac_key)
                 output.seek(len(MAGIC))
                 output.write(tag)
@@ -389,7 +671,7 @@ class Catalog:
             with file.open("rb") as source:
                 require(source.read(len(MAGIC)) == MAGIC, "Format d’archive inconnu.")
                 tag = source.read(32)
-                actual = authenticate(source, mac_key, frozen)
+                actual = authenticate(source, mac_key, frozen, self.progress)
             require(hmac.compare_digest(tag, actual), "Archive altérée ou autre clé de sauvegarde.")
             frozen.seek(0)
             fingerprint = hashlib.sha256(MAGIC + tag)
@@ -401,7 +683,7 @@ class Catalog:
             frozen.seek(0)
             with stream(["age", "-d", "-i", self.key], stdin=frozen, stdout=sp.PIPE) as age:
                 with tarfile.open(fileobj=age.stdout, mode="r|") as tar:
-                    meta = unpack(tar, work, materialize)
+                    meta = unpack(tar, work, materialize, self.progress)
                 while age.stdout.read(BLOCK):
                     pass
         item = meta["entry"]
@@ -412,7 +694,7 @@ class Catalog:
     def recover(self, action, filename, confirm):
         file = Path(filename)
         require(file.suffix == ".nfc" and str(file) == filename, "Indiquer le fichier .nfc complet.")
-        importing = action in ("restore", "unpack")
+        importing = action in ("restore", "restore_admin", "unpack")
         if importing:
             require(re.fullmatch(HEX, confirm), "Vérifier cette archive avant la restauration.")
         with tempfile.TemporaryDirectory(dir=self.directory) as tmp:
@@ -425,12 +707,20 @@ class Catalog:
                 destination = self.directory / ("verified-" + secrets.token_hex(12))
                 cache.rename(destination)
                 return dict(summary, cache_uri=destination.as_uri(), path=item["path"], signing_key=signer)
-            if action == "restore":
+            if action in ("restore", "restore_admin"):
                 if not Path(item["path"]).exists():
                     capacity(Path("/nix/store"), sum(sizes.values()))
-                    nix("--extra-trusted-public-keys", signer, "copy", "--from", cache.as_uri(),
-                        item["path"], timeout=86400,
-                        error="Import refusé. Vérifier la confiance du démon Nix et l’espace libre (guide Caches).")
+                    self.progress("import")
+                    try:
+                        nix("--extra-trusted-public-keys", signer, "copy", "--from", cache.as_uri(),
+                            item["path"], timeout=86400,
+                            error="Import refusé. Vérifier la confiance du démon Nix et l’espace libre (guide Caches).")
+                    except SignatureRefused:
+                        if action != "restore_admin":
+                            raise
+                        self.progress("authorize")
+                        authorized_import(cache, signer, item["path"])
+                self.progress("measure")
                 require(measure(item["path"]) == sizes, "Fermeture restaurée différente de l’archive.")
                 self.pin(item)
                 summary["info"] = "Système restauré, mesuré et protégé."
@@ -449,9 +739,12 @@ def hashfile(file):
     return sha.hexdigest()
 
 
-def authenticate(source, key, copy=None):
+def authenticate(source, key, copy=None, progress=None):
     mac = hmac.new(key, MAGIC, "sha256")
+    length = os.fstat(source.fileno()).st_size if progress else 0
     while chunk := source.read(BLOCK):
+        if progress:
+            progress("authenticate", source.tell(), length)
         mac.update(chunk)
         if copy is not None:
             copy.write(chunk)
@@ -470,7 +763,7 @@ def stream(command, **redirects):
                 proc.kill()
 
 
-def unpack(tar, directory, write):
+def unpack(tar, directory, write, progress=None):
     header = tar.next()
     require(header and header.name == "catalog.json" and header.isreg()
             and 0 < header.size <= 32 * BLOCK, "Manifeste absent ou trop grand.")
@@ -487,6 +780,8 @@ def unpack(tar, directory, write):
         require(member.isreg() and name in remaining and cache_name(name)
                 and files[name][0] == member.size, "Entrée non admise dans l’archive.")
         remaining.remove(name)
+        if progress:
+            progress("unpack" if write else "verify", len(files) - len(remaining) - 1, len(files))
         target = directory / name
         if write:
             target.parent.mkdir(exist_ok=True)
@@ -515,11 +810,31 @@ def execute(args):
             and not (Path.home() / ".config/nixflash").is_relative_to(repo),
             "Choisir un dépôt distinct des caches.")
     catalog = Catalog(repo)
-    with catalog.locked():
+    if args.action == "progress":
+        require(args.target)
+        return Progress(catalog.directory, args.target).read()
+    # The post-build worker already owns the build lease in its parent.
+    post_build = args.action == "archive_build" and args.desktop
+    exclusive = args.action not in ("list", "inspect_manifest", "compare", "verify", "check_key") and not post_build
+    with contextlib.ExitStack() as stack:
+        if exclusive:
+            stack.enter_context(operations_lock())
+        stack.enter_context(catalog.locked())
         action, extra = args.action, {}
+        if action in ("archive", "verify", "restore", "restore_admin") and args.target:
+            catalog.progress = Progress(catalog.directory, args.target)
+            stack.callback(catalog.progress.close)
+            catalog.progress("measure")
+        if action == "compare":
+            return catalog.inventory((args.id, args.target))
+        if action in ("check_key", "restore_key"):
+            extra = catalog.recover_key(args.file, args.target, args.confirm, action == "restore_key")
+            return dict(catalog.inventory(), **extra)
         if action == "inspect_manifest":
             extra["origin"] = inspect_manifest(repo, args.file)
-        elif action in ("probe", "protect"):
+        elif action in ("probe", "protect", "archive_build"):
+            if action == "archive_build":
+                require(args.desktop and args.profile and not args.file)
             if args.file:
                 origin = inspect_manifest(repo, args.file)
                 require(not args.profile or args.profile == origin["profile"])
@@ -531,8 +846,12 @@ def execute(args):
             sizes = measure(path)
             extra["probe"] = dict(path=path, present=bool(sizes), bytes=sum(sizes.values()),
                                   paths=len(sizes), revision=rev, id=item["id"])
-            if action == "protect":
+            if action in ("protect", "archive_build"):
+                if action == "archive_build":
+                    require(revision(repo, "") == (rev, lock), "Révision modifiée. Reprendre l’inspection.")
                 catalog.pin(item)
+                if action == "archive_build":
+                    return dict(archive=catalog.archive(item))
                 extra["info"] = "Protection enregistrée."
         elif action in ("pin", "release", "archive"):
             item = catalog.read(args.id)
@@ -542,6 +861,12 @@ def execute(args):
                 catalog.release(item, args.confirm)
             else:
                 extra["created"] = catalog.archive(item)
+                if args.file:
+                    try:
+                        extra["copied"] = external_copy(Path(extra["created"]), Path(args.file),
+                                                        repo, catalog.progress)
+                    except (Refused, OSError, RuntimeError):
+                        extra["copy_failed"] = True
                 extra["info"] = "Archive chiffrée et relue. Sauvegarder la clé séparément."
         elif action != "list":
             extra = catalog.recover(action, args.file, args.confirm)
@@ -555,13 +880,17 @@ def main():
     parser.add_argument("--profile", default="")
     parser.add_argument("--revision", default="", help="Exact Git commit, default HEAD")
     parser.add_argument("--id", default="", help="Full cache identifier")
-    parser.add_argument("--file", "--manifest", default="", help="Absolute archive or manifest path")
+    parser.add_argument("--file", "--manifest", "--destination", default="",
+                        help="Absolute archive, manifest, backup key or external archive directory")
+    parser.add_argument("--target", default="", help="Comparison target ID or archive for a new key store")
     parser.add_argument("--confirm", default="", help="Release prefix or verified file fingerprint")
     parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--lock", default="", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         answer = execute(args)
+    except SignatureRefused as exc:
+        answer = {"error": str(exc), "code": "signature"}
     except Refused as exc:
         answer = {"error": str(exc)}
     except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError,

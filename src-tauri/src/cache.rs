@@ -18,6 +18,8 @@ pub struct CacheRequest {
     id: String,
     file: String,
     confirm: String,
+    #[serde(default)]
+    target: String,
 }
 
 fn python() -> Option<PathBuf> {
@@ -38,7 +40,11 @@ fn python() -> Option<PathBuf> {
 
 impl Engine {
     pub fn manage_cache(&self, request: CacheRequest) -> EngineResult<String> {
-        let _lease = self.reserve_build()?;
+        let _lease = if request.action == "progress" {
+            None
+        } else {
+            Some(self.reserve_build()?)
+        };
         let project = self.inspect_project(Path::new(&request.path))?;
         let consent = Consent {
             accepted: request.accepted,
@@ -47,7 +53,9 @@ impl Engine {
         };
         validate_consent(&project, &consent)?;
         match request.action.as_str() {
-            "list" | "release" | "pin" | "archive" | "verify" | "restore" => {}
+            "list" | "release" | "pin" | "archive" | "verify" | "restore" | "restore_admin" => {}
+            "compare" | "progress" if !request.target.is_empty() => {}
+            "check_key" | "restore_key" if !request.file.is_empty() => {}
             "inspect_manifest" if !request.file.is_empty() => {}
             "probe" | "protect" => {
                 let declared = project.profiles.iter().any(|p| p.id == request.profile);
@@ -75,6 +83,7 @@ impl Engine {
             .arg(format!("--id={}", request.id))
             .arg(format!("--file={}", request.file))
             .arg(format!("--confirm={}", request.confirm))
+            .arg(format!("--target={}", request.target))
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()?;
