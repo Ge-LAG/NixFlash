@@ -41,7 +41,9 @@ enum Commands {
         id: Option<String>,
     },
     /// Request cancellation of one active operation.
-    Cancel { id: String },
+    Cancel {
+        id: String,
+    },
     /// Construire un profil SD ARM64 d'un clone local, après confirmation.
     Pi {
         project: PathBuf,
@@ -496,7 +498,12 @@ fn run(cli: Cli) -> Result<()> {
         Commands::Jobs { id } => {
             let jobs = nixflash_core::jobs::Registry::local()?.history()?;
             if let Some(id) = id {
-                print_json(&jobs.iter().find(|job| job.id == id).ok_or(AppError::Input)?)
+                print_json(
+                    &jobs
+                        .iter()
+                        .find(|job| job.id == id)
+                        .ok_or(AppError::Input)?,
+                )
             } else {
                 print_json(&jobs)
             }

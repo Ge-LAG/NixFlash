@@ -237,7 +237,8 @@ impl Job {
         if self.events.len() >= 256 {
             self.events.remove(1);
         }
-        self.events.push(json!({"elapsed": elapsed, "phase": phase}));
+        self.events
+            .push(json!({"elapsed": elapsed, "phase": phase}));
     }
 
     fn sample(&mut self, sample: &BuildStatus, destination: &Path, network: &mut Network) {
@@ -354,7 +355,8 @@ impl Worker {
             poll.join().map_err(|_| invalid())??;
             result
         });
-        self.job.sample(&monitor.snapshot(), destination, &mut network);
+        self.job
+            .sample(&monitor.snapshot(), destination, &mut network);
         match &result {
             Ok(image) => {
                 let root = destination.join(format!("gc-{}/system", self.job.profile));
@@ -393,18 +395,25 @@ impl Worker {
 }
 
 pub fn system_tool(name: &str) -> Option<PathBuf> {
-    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
         return None;
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .filter(|dir| dir.starts_with("/nix/store"))
-        .chain(std::env::split_paths(std::ffi::OsStr::new(crate::project::TOOL_PATH)))
+        .chain(std::env::split_paths(std::ffi::OsStr::new(
+            crate::project::TOOL_PATH,
+        )))
         .map(|dir| dir.join(name))
         .find(|bin| {
             bin.canonicalize().is_ok_and(|p| {
                 (p.starts_with("/nix/store") || p.starts_with("/usr/bin"))
-                    && p.metadata().is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
+                    && p.metadata()
+                        .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
             })
         })
 }

@@ -296,7 +296,11 @@ pub struct BuildPlan {
 }
 
 fn transfer_bytes(header: &str) -> Option<u64> {
-    let count = header.split_once(" fetched (")?.1.split_once(" download")?.0;
+    let count = header
+        .split_once(" fetched (")?
+        .1
+        .split_once(" download")?
+        .0;
     let (n, unit) = count.split_once(' ')?;
     let factor = match unit {
         "B" | "bytes" => 1,
