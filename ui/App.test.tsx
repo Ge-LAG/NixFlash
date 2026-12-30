@@ -28,8 +28,12 @@ describe('NixFlash UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Profils compatibles' }));
     fireEvent.click(await screen.findByRole('button', { name: /Continuer/ }));
     const profile = await screen.findByRole('button', { name: /Raspberry Pi 5 — HDMI/ });
+    const touch = screen.getByRole('button', { name: /Raspberry Pi 5 — TFT/ });
+    expect(profile).toHaveTextContent('Simulation d’une carte SD pour écran externe');
+    expect(touch).toHaveTextContent('Simulation d’une carte SD pour écran tactile');
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
-    expect(profile).toHaveTextContent('ARM64 · ready-to-boot card');
+    expect(profile).toHaveTextContent('Simulated SD card for an external display');
+    expect(touch).toHaveTextContent('Simulated SD card for a touchscreen');
     fireEvent.click(screen.getByRole('button', { name: 'Français' }));
     fireEvent.click(profile);
     fireEvent.click(screen.getByRole('button', { name: /Continuer/ }));

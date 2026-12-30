@@ -11,8 +11,8 @@ target_attribute = "packages.aarch64-linux.sd-hdmi"
 
 [[profiles]]
 id = "pi5-tft"
-name = "Raspberry Pi 5 — TFT 3,5"
-description = "Gabarit ARM64 TFT/tactile non qualifié"
+name = "Raspberry Pi 5 — TFT"
+description = "Gabarit ARM64 pour écran tactile, à valider"
 architecture = "aarch64"
 kind = "sd_card"
 encoding = "zstd"

@@ -39,13 +39,13 @@ When an operation is refused before the first write, the write counter for the t
 
 ## Raspberry Pi 5 qualification
 
-The reference profile targets a 16 GB Pi 5, a dedicated microSD card, a 3.5-inch SPI TFT with ILI9486 and ADS7846, an HDMI display, and a fallback wired keyboard. Compatibility with other models requires separate tests.
+Use a dedicated test card and the display variants declared by the project under review. Keep a separate local record of the hardware, display modes and session settings needed to reproduce the test. In public results, describe each variant by function and report only the details needed to explain the outcome.
 
 1. Identify the test card with the person present. Set the original card aside and verify that restoration is possible. Prohibit any automatic use of a real disk in tests.
-2. Check the copy and then boot with the HDMI-only profile. Record first access, network, keyboard and reboot.
-3. Try the TFT profile. Test 480 × 320 landscape mode and readability at 75%, including dialog boxes. Check the four corners, four edge midpoints and the center of the touchscreen.
-4. Try Plasma and the fallback Labwc session. Record any pointer trails, signal losses and temperature. Record the results for both desktops separately.
-5. Shut down and then boot with and without HDMI. Verify restoration of the layout, touch targeting and the ability to recover the session on the external display.
+2. Check the copy before booting. For an external display profile, record first access, network connectivity, keyboard input and reboot.
+3. For a touch profile, test the supported orientations and scaling options. Check that dialog text and controls remain visible. Tap the four corners, four edge midpoints and center.
+4. Test the primary session and each available fallback separately. Record pointer trails, display dropouts and any thermal warnings.
+5. Where supported, start the machine both with and without the external display. Check layout restoration, touch alignment and recovery via the external display. Mark unavailable scenarios as unverified.
 
 <a id="fiche-de-résultat-à-copier"></a>
 
@@ -60,7 +60,7 @@ The reference profile targets a 16 GB Pi 5, a dedicated microSD card, a 3.5-inch
 | Conclusion | Passed, failed, partial or unverified, with limitation and next action |
 | Evidence | Reference to redacted, reproducible evidence |
 
-Do not attach secret files or personal screenshots. Lack of available hardware is recorded as an unverified test.
+Keep serial numbers, private repository names, local paths and raw export manifests out of public results. Use a disposable project and a clean session for screenshots. Record missing hardware as an unverified test.
 
 ## Desktop and backup acceptance matrix
 

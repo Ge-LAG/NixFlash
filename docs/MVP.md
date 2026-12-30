@@ -50,7 +50,7 @@ The tests cover, among other things, raw and Zstandard streams, truncation, canc
 | M0 · Feasibility | Contracts, threats, declared profiles and Pi 5/PC templates | Unlocked and unqualified templates; no Nix image built |
 | M1 · Export | Complete synthetic workflow, manifest and redacted diagnostic | Nix adapter tested with a dummy executable, not with actual Nix |
 | M2 · Simulation | Protections, revocable confirmation, copy and read-back on virtual files | Linux inventory implemented read-only, not qualified on the host |
-| M3 · microSD card | Virtual equivalent of locking, copying and read-back | No UDisks2/polkit, initial access, TFT, Plasma/Labwc or Pi 5 |
+| M3 · microSD card | Virtual equivalent of locking, copying and read-back | No UDisks2/polkit, initial access, touchscreen, desktop session or Pi 5 test |
 | M4 · Installer drive | Synthetic bundle, double confirmation, preserved control disk and read-back-verified installation | No actual Nix closure, UEFI partitioning or QEMU boot |
 | M5 · Linux candidate | Not started | No package published |
 
