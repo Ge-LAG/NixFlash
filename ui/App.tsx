@@ -505,7 +505,7 @@ export default function App({ service: initialService = defaultService }: AppPro
               <code className="path">Git · {project.revision}</code>
               <code className="path">flake.lock · {project.lock_sha256}</code>
               <code>nixflash.toml · {project.profiles.length.toLocaleString(language)} {l('profils', 'profiles')}</code>
-            </details>}{issue && <p role="alert">{issue}</p>}</div>}
+            </details>}{issue && <p role="alert">{issue}{issue === t('dirty') && <small> · {l('Diagnostic avancé', 'Advanced diagnostic')} · <code>git status</code></small>}</p>}</div>}
             {project && !issue && <label className="consent"><input type="checkbox" checked={consent} onChange={event => { setConsent(event.target.checked); setUpdate(null); setForecast(undefined); setArchive(false); setProfiles([]); setProfile(null); setIncremental(false); resetOutput(); }} /><span>{demo ? t('demoConsent') : t('consent')}</span></label>}
             {project && !issue && <button className="secondary" onClick={loadProfiles} disabled={!consent || busy}>{t('profiles')}</button>}
             {consent && profiles.length > 0 && <button className="primary" onClick={next}>{t('continue')}</button>}
@@ -544,7 +544,7 @@ export default function App({ service: initialService = defaultService }: AppPro
                 <span><strong>{t('notifyOption')}</strong><small>{t('notifyHelp')}</small></span></label>
               {canKeep && profile && <label className="consent keep-system">
                 <input type="checkbox" checked={incremental} onChange={event => { setIncremental(event.target.checked); setArchive(false); }} />
-                <span><strong>{t('incrementalOption')} · {l('Incrémental recommandé', 'Incremental recommended')}</strong><small>{t('incrementalHelp')}</small>
+                <span><strong>{t('incrementalOption')}</strong><small>{l('Incrémental recommandé', 'Incremental recommended')}</small><small>{t('incrementalHelp')}</small>
                   <code className="path">nixosConfigurations.{profile.id}.config.system.build.toplevel</code>
                 </span>
               </label>}
