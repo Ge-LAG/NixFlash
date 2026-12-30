@@ -116,7 +116,7 @@ export default function App({ service: initialService = defaultService }: AppPro
         : { ...diagnosticFor(message), code: message };
       setError(diagnostic.code);
       setDiagnostic(diagnostic);
-      if (message === 'consent_required') {
+      if (view === 'home' && (message === 'consent_required' || message === 'invalid_project')) {
         setConsent(false);
         setProfiles([]);
         setProfile(null);
@@ -244,7 +244,9 @@ export default function App({ service: initialService = defaultService }: AppPro
       || result.manifest.size_bytes <= 0 || (expected && expected.sha256 !== result.manifest.sha256)) {
       throw new Error('verification_failed');
     }
-    setImage(result);
+    const recorded = operations.jobs.find(job => job.manifest?.sha256 === result.manifest.sha256
+      && job.location?.manifest_path === result.location.manifest_path);
+    setImage({ ...result, location: { ...result.location, system_root: recorded?.location?.system_root } });
   };
   const openExport = () => run(async () => {
     const file = await service.pickPath?.('file', l('Image ou manifeste', 'Image or manifest'));
@@ -463,8 +465,10 @@ export default function App({ service: initialService = defaultService }: AppPro
             })} reopen={reopen} />}
           {command && view === 'images' && <ImagePanel language={language} image={image}
             key={image?.location.manifest_path} choose={openExport}
-            recorded={!!image && operations.jobs.some(job => job.manifest?.sha256 === image.manifest.sha256
-              && job.location?.manifest_path === image.location.manifest_path)}
+            recorded={!!image && operations.jobs.some(job => job.manifest && job.location
+              && job.location.manifest_path === image.location.manifest_path
+              && (Object.keys(image.manifest) as (keyof ImageManifest)[])
+                .every(key => job.manifest?.[key] === image.manifest[key]))}
             verify={() => imageAction('verify')} imager={trusted => imageAction('imager', trusted)}
             launched={imagerRequested} folder={() => imageAction('open')} report={() => imageAction('report')}
             saved={saved} cache={canManage ? () => setCacheOpen(true) : undefined} />}
@@ -518,7 +522,7 @@ export default function App({ service: initialService = defaultService }: AppPro
                 </button>
               </>)}
             </details>}
-            {command && <Prerequisites command={command} language={language} path={project ? path : undefined} />}
+            {command && <Prerequisites command={command} language={language} />}
             {command && <Recents prefs={prefs} reopen={reopen} relocate={entry => chooseFolder(entry)} />}
           </Section>}
           {step === 1 && <Section title={t('profiles')} help={t('exportHelp')}>
@@ -551,6 +555,7 @@ export default function App({ service: initialService = defaultService }: AppPro
                 <span>{l('Créer une archive chiffrée des composants après réussite. Sauvegardez séparément la clé privée.',
                   'Archive components in an encrypted backup after success. Back up the private key separately.')}</span>
               </label>}
+              <Prerequisites command={command} language={language} path={destination || undefined} />
               <button className="secondary" onClick={chooseDestination}>{l('Dossier de destination', 'Destination folder')}</button>
               {destination ? <><code className="path">{destination}</code>
                 <button className="text-button" onClick={() => setDestination('')}>{l('Rétablir le dossier par défaut', 'Reset destination')}</button>
@@ -627,6 +632,7 @@ export default function App({ service: initialService = defaultService }: AppPro
 }
 
 const recovery: Record<string, MessageKey> = {
+  no_space: 'noSpace', truncated_input: 'invalidImage', destination_exists: 'destinationExists',
   invalid_input: 'invalidInput', git_failed: 'gitFailed', busy: 'taskBusy', unavailable: 'unavailable',
   archive_failed: 'archiveFailed', invalid_project: 'invalidInput', consent_required: 'reinspect', builder_unavailable: 'installNix',
   build_failed: 'checkNix', ambiguous_output: 'checkOutput', cancelled: 'cancelled',

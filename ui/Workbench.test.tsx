@@ -44,7 +44,7 @@ function runtime() {
     calls.push({ action, args });
     switch (action) {
       case 'locale': return state.locale;
-      case 'diagnostics': return [{ id: 'git', level: 'ok', value: '2' }];
+      case 'diagnostics': return [{ id: 'disk', level: 'ok', value: String(1024 ** 3) }];
       case 'source':
         if (state.missing) throw 'invalid_input';
         return { path: root, branch: 'main', project: state.project };
@@ -168,6 +168,18 @@ describe('Local desktop workflow', () => {
     expect(calls.find(item => item.action === 'git_apply')?.args).toMatchObject({
       branch: 'main', target: 'e'.repeat(40), revision: project.revision, lock_sha256: project.lock_sha256,
     });
+  });
+
+  it('checks free space on the actual export volume without confusing it with the source', async () => {
+    const { mount, state, calls } = runtime();
+    mount();
+    await prepare();
+    state.picked = '/fixture/autre volume';
+    click('Dossier de destination');
+    await waitFor(() => expect(calls).toContainEqual({ action: 'diagnostics', args: { path: state.picked } }));
+    expect(calls).not.toContainEqual({ action: 'diagnostics', args: { path: root } });
+    fireEvent.click(screen.getByText(/Prérequis ·/));
+    expect(await screen.findByText(/1 Gio/)).toBeVisible();
   });
 
   it('previews separately, starts a shared job, follows it after reopening and targets cancellation', async () => {

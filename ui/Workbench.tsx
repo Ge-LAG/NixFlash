@@ -111,7 +111,7 @@ export function Prerequisites({ command, path, language }: {
     nix: 'Nix', git: 'Git', flakes: 'Flakes', host: l('Architecture du poste', 'Host architecture'),
     arm64: 'ARM64', builders: l('Constructeurs Nix', 'Nix builders'), emulation: l('Émulation', 'Emulation'),
     zstd: 'Zstandard', age: l('Chiffrement age', 'age encryption'), notifications: 'Notifications',
-    disk: l('Disque', 'Storage'), imager: 'Raspberry Pi Imager', permissions: l('Droits d’accès', 'Permissions'),
+    disk: l('Espace libre à destination', 'Free space at destination'), imager: 'Raspberry Pi Imager', permissions: l('Droits d’accès', 'Permissions'),
     eco: l('Mode éco', 'Power saver'),
   };
   const levels = {
@@ -124,10 +124,11 @@ export function Prerequisites({ command, path, language }: {
       : !checks.length ? l('Diagnostic indisponible', 'Diagnostics unavailable')
       : blocked?.length ? l('À corriger', 'Needs attention')
       : l('Voir le diagnostic', 'View checks')}</summary>
+    <p>{l('Destination contrôlée', 'Checked destination')} · <code>{path ?? l('Dossier personnel', 'Home folder')}</code></p>
     <dl>{checks?.map(({ id, level, value }) =>
       <div key={id}><dt>{labels[id] ?? id}</dt><dd>
         <strong className={'level-' + level}>{levels[level]}</strong>
-        {value != null && <code>{' · '}{id === 'disk' && /^\d+$/.test(value) ? size(Number(value), language) : value}</code>}
+        {value != null && <code>{' · '}{id === 'disk' ? size(/^\d+$/.test(value) ? Number(value) : null, language) : value}</code>}
       </dd></div>)}</dl>
     <p>{l('Vérifiez que Nix prend en charge les flakes et que ce dossier est accessible. Pour ARM64 sur PC, un constructeur compatible ou une émulation peut être nécessaire. Imager sert uniquement à préparer la carte.',
       'Check that Nix supports flakes and that this folder is accessible. ARM64 on a PC may require a compatible builder or emulation. Imager is only needed to prepare the card.')}</p>
