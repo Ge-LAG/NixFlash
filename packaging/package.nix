@@ -7,7 +7,7 @@ let
 
   # Only these fixed store paths extend the engine's scrubbed PATH.
   enginePath = lib.makeBinPath (with pkgs; [
-    git openssh nix coreutils util-linux age zstd
+    git openssh nix coreutils util-linux age zstd restic
   ]);
   tools = enginePath + ":" + lib.makeBinPath (with pkgs; [
     python3 libnotify glib kdePackages.kdialog xdg-utils rpi-imager

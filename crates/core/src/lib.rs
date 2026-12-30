@@ -6,6 +6,7 @@ mod export;
 mod host;
 pub mod imager;
 pub mod jobs;
+pub mod lifecycle;
 pub mod monitor;
 mod power;
 mod project;

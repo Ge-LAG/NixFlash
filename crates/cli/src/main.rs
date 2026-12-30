@@ -35,6 +35,12 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Manage images, encrypted snapshots or replicas. Supply JSON options on stdin.
+    Lifecycle {
+        #[arg(value_parser = ["images", "vault", "storage"])]
+        area: String,
+        action: String,
+    },
     /// Local build history, including operations started from the desktop.
     Jobs {
         /// Only display the requested operation.
@@ -495,6 +501,27 @@ fn demo(output: &Path) -> Result<DemoOutput> {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
+        Commands::Lifecycle { area, action } => {
+            use std::io::Read;
+            let mut input = Vec::new();
+            std::io::stdin().take(131073).read_to_end(&mut input)?;
+            if input.len() > 131072 {
+                return Err(AppError::Input);
+            }
+            let mut args: serde_json::Value = serde_json::from_slice(&input)?;
+            if !args.is_object() {
+                return Err(AppError::Input);
+            }
+            args["area"] = area.into();
+            args["action"] = action.into();
+            match nixflash_core::lifecycle::dispatch(&args) {
+                Ok(value) => print_json(&value),
+                Err(code) => {
+                    eprintln!("{code}");
+                    Err(AppError::Input)
+                }
+            }
+        }
         Commands::Jobs { id } => {
             let jobs = nixflash_core::jobs::Registry::local()?.history()?;
             if let Some(id) = id {

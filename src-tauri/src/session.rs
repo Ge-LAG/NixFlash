@@ -329,6 +329,7 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
         "locale" => Ok(json!(["LC_ALL", "LC_MESSAGES", "LANG"]
             .iter()
             .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())))),
+        "lifecycle" => nixflash_core::lifecycle::dispatch(&args),
         "picker" => picker(&args),
         "source" => {
             let (project, branch) =
