@@ -47,6 +47,8 @@ Expose `config.system.build.isoImage` as that package. Import the NixOS installa
 
 Run `python3 -m unittest discover -s tests -p test_usb.py`, `npm test` and `cargo test --locked -p nixflash-core --test pc_installer`. The USB tests use fake inventory and temporary regular files. They cover changed media, swapped sources, expired and revoked consent, denied authorization, short writes, failed synchronization and read-back corruption.
 
+The isolated D-Bus test runs with `dbus-run-session -- /usr/bin/python3 -IB tests/usb_bus.py` on a Linux host with python3-dbus and python3-gi. A test service returns a memory-only file descriptor. This verifies the actual binding, message signatures and handle lifetime without contacting the system service or requesting storage permissions.
+
 The Linux CI script `bash tests/uefi_fixture.sh` builds a disposable hybrid ISO with xorriso and GRUB, passes it through the Rust export and verification path, then copies and reads back a regular file. OVMF boots only that file as read-only virtual USB storage. The GRUB marker establishes EFI loader execution. No physical target, private project, guest network, internal disk or operating system installation is involved.
 
 For a separate NixOS image, use the following structural test with enough temporary space for an extra copy. It never writes to a device.

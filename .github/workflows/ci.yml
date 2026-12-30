@@ -70,6 +70,11 @@ jobs:
       - name: Python tests
         if: ${{ !cancelled() }}
         run: python -m unittest discover -s tests -v
+      - name: Check FD passing on an isolated D-Bus with a memory-only device
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y --no-install-recommends dbus-daemon python3-dbus python3-gi
+          timeout 45 dbus-run-session -- /usr/bin/python3 -IB tests/usb_bus.py
       - name: Boot the synthetic installer through a read-only virtual USB drive
         if: ${{ !cancelled() }}
         run: |
@@ -187,7 +192,7 @@ jobs:
       - name: Launch from the installed desktop entry without network access
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends dbus-daemon desktop-file-utils fonts-dejavu-core imagemagick libglib2.0-bin x11-utils xauth xdotool xvfb
+          sudo apt-get install -y --no-install-recommends dbus-daemon desktop-file-utils fonts-dejavu-core imagemagick libglib2.0-bin python3-xlib x11-utils xauth xdotool xvfb
           # Root creates only the disposable empty network namespace.
           # Drop credentials before starting D-Bus, Xvfb or any application.
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --reset-env \

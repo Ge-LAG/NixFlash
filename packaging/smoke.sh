@@ -38,7 +38,7 @@ for size in 16 24 32 48 64 96 128 256 512; do
 done
 
 # Use the actual entry, no interactive shell or inherited stdin for the GUI.
-gio launch "$entry" </dev/null
+gio launch "$entry" </dev/null 2>"$HOME/desktop.log"
 window=$(timeout 45 xdotool search --sync --onlyvisible --name '^NixFlash$' | head -n 1)
 xprop -id "$window" WM_CLASS | grep -F '"NixFlash"'
 # The first mapped frame can precede WebKit's first paint.
@@ -56,4 +56,36 @@ import -window "$window" "$capture"
 timeout 15 xdotool windowsize --sync "$window" 930 560
 sleep 1
 import -window "$window" "${capture%.png}-compact.png"
-xdotool windowclose "$window"
+# There is no window manager in Xvfb. Destroying the X window from outside
+# GTK can cause BadDrawable after the screenshots, without failing the test.
+# Send a window manager's delete request and wait for the application to exit.
+pid=$(xdotool getwindowpid "$window")
+/usr/bin/python3 -IB - "$window" <<'PY'
+import sys
+from Xlib import X, display
+from Xlib.protocol import event
+
+server = display.Display()
+window = server.create_resource_object("window", int(sys.argv[1]))
+delete = server.intern_atom("WM_DELETE_WINDOW")
+assert delete in window.get_wm_protocols()
+window.send_event(event.ClientMessage(
+    window=window, client_type=server.intern_atom("WM_PROTOCOLS"),
+    data=(32, [delete, X.CurrentTime, 0, 0, 0])))
+server.sync()
+server.close()
+PY
+for attempt in {1..100}; do
+    if ! kill -0 "$pid" 2>/dev/null || grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null; then
+        cat "$HOME/desktop.log"
+        if grep -Eq 'BadDrawable|([[:alnum:]]+-)?ERROR [*][*]|panicked at' "$HOME/desktop.log"; then
+            exit 1
+        fi
+        echo 'PASS: desktop accepted WM_DELETE_WINDOW and exited'
+        exit 0
+    fi
+    sleep 0.1
+done
+cat "$HOME/desktop.log" >&2
+echo 'Desktop did not exit after WM_DELETE_WINDOW' >&2
+exit 1
