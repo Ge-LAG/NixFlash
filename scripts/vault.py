@@ -240,6 +240,21 @@ def safe_source(name):
             and "\\" not in name and all(ord(c) >= 32 for c in name))
 
 
+def check_source_tree(repo, revision):
+    """Refuse oversized or obviously private blobs before reading them into staging."""
+    total = 0
+    for line in cache.git(repo, "ls-tree", "-rlz", "--full-tree", revision).split(b"\0"):
+        if not line:
+            continue
+        header, name = line.split(b"\t", 1)
+        mode, kind, _, length = header.split()
+        need(kind == b"blob" and mode in (b"100644", b"100755")
+             and safe_source(name.decode()) and length.isdigit(), "vault_source")
+        amount = int(length)
+        total += amount
+        need(amount <= 32 * cache.BLOCK and total <= 256 * cache.BLOCK, "vault_source")
+
+
 def sources(folder):
     files = {}
     total = 0
@@ -355,7 +370,8 @@ def tally(items):
     return dict(logical_bytes=logical, unique_paths=len(objects), unique_bytes=unique,
                 shared_paths=sum(n > 1 for n in counts.values()), shared_bytes=shared,
                 unique_objects=len(hashes), unique_object_bytes=sum(hashes.values()),
-                unique_compressed_bytes=sum(encoded.values()), compressed_saved_bytes=cumulative - sum(encoded.values()),
+                unique_compressed_bytes=sum(encoded.values()),
+                compressed_saved_bytes=cumulative - sum(encoded.values()),
                 saved_bytes=logical - unique), counts
 
 
@@ -501,6 +517,7 @@ class Vault:
             files = None
             inputs = ["cache", "manifest.json"]
             if req.get("include_sources") is True:
+                check_source_tree(repo, entry["revision"])
                 cache.snapshot(repo, entry["revision"], entry["lock_sha256"], directory / "sources")
                 files = sources(directory / "sources")
                 inputs.append("sources")
@@ -627,7 +644,8 @@ def handle(req):
     os.umask(0o077)
     action = req["action"]
     path = Path(req["repository"])
-    project = local_folder(req["project"]) if req.get("project") else Path.home() / ".local/share/nixflash/vault-work-v1"
+    project = (local_folder(req["project"]) if req.get("project") else
+               Path.home() / ".local/share/nixflash/vault-work-v1")
     if action in ("save", "import"):
         need(req.get("project") and token(req.get("lock_sha256")), "vault_input")
     if req.get("project"):

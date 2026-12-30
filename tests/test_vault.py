@@ -179,3 +179,18 @@ class VaultTests(unittest.TestCase):
         with self.assertRaises(vault.VaultError):
             vault.bounded(cmd, self.home, [], 4096, 10)
         self.assertEqual(len(vault.bounded(cmd, self.home, [], 10001, 10)), 10001)
+
+    def test_six_paths_with_three_shared_roots_and_three_different_toplevels(self):
+        rows = [dict(objects={p: dict(hash=p, bytes=100, compressed=60, file_hash="z" + p)
+                              for p in "ABC" + top}) for top in "DEF"]
+        data, _ = vault.tally(rows)
+        self.assertEqual((data["unique_paths"], data["shared_paths"]), (6, 3))
+        self.assertEqual(data["logical_bytes"], 1200)
+        self.assertEqual(data["unique_compressed_bytes"], 360)
+        self.assertEqual(data["compressed_saved_bytes"], 360)
+
+    def test_refuse_suspicious_or_oversized_source_names_before_staging(self):
+        for size, name in ((32 * cache.BLOCK + 1, "large.nix"), (1, ".kube/config"), (1, "service-account.json")):
+            row = f"100644 blob {'a' * 40} {size}\t{name}\0".encode()
+            with patch.object(cache, "git", return_value=row), self.assertRaises(vault.VaultError):
+                vault.check_source_tree(self.home, "f" * 40)
