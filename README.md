@@ -2,7 +2,9 @@
 
 Build a NixOS image from a trusted Git project, verify the exported files and keep a recoverable copy. NixFlash includes a desktop application for NixOS and a command-line interface for the same account.
 
-**Testing status.** The desktop can hand a verified Raspberry Pi image to Raspberry Pi Imager. Imager handles device selection, erasure and card verification. NixFlash cannot confirm the write or a successful boot. Hardware qualification is pending. The built-in disk writer and PC installation demo use virtual files only.
+**PC installation media.** Build a hybrid NixOS x86-64 ISO, inspect a removable USB flash drive and explicitly confirm erasure. The [USB workflow](docs/USB.md) uses the desktop's system authorization dialog and reads the written area back before reporting success. Physical hardware qualification is pending. Installing the OS on the PC remains a separate decision in the booted installer.
+
+**Raspberry Pi.** NixFlash hands a verified ARM64 SD image to Raspberry Pi Imager. Imager handles device selection, erasure and verification. NixFlash cannot observe that copy or a successful boot. The sample project and virtual commands always use disposable files.
 
 ## Start on the desktop
 
@@ -11,6 +13,7 @@ Build a NixOS image from a trusted Git project, verify the exported files and ke
 3. For a real build, open **Project**, choose the folder of your **system configuration** and select **Inspect project**. It needs a clean Git revision containing `flake.nix`, `flake.lock`, `nixflash.toml` and the required modules. Inspection reads local files without running Nix.
 4. Review the revision, lock and prerequisites. Only approve code you trust. Choose **Compatible profiles**, select the intended machine, then **Continue**. Check the destination and free space. On supported profiles, **Preview build** estimates the work before you select **Build and export**.
 5. Follow the build in **History**. At completion, select **Verify and open image**. Keep the image and its matching JSON manifest together. You can stop here without connecting a device.
+6. For a compatible PC ISO, select **Prepare USB drive** in **Images**. Disconnect backup disks first. Review the model, capacity and serial suffix, then follow the [USB guide](docs/USB.md).
 
 The [desktop guide](docs/DESKTOP.md) covers the controls, settings and recovery steps. The [build monitor](docs/SUIVI.md) explains progress, cancellation and the limits of each measurement.
 

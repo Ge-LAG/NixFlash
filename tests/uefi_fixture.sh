@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 root=$PWD
-work=$(mktemp -d)
+work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/nixflash-uefi.XXXXXXXX")
 pid=
 cleanup() {
   if [[ -n "$pid" ]]; then
@@ -45,7 +45,8 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import usb
 
-with open("test.iso", "rb") as source, open("key.virtual", "x+b", buffering=0) as target:
+fd = os.open("key.virtual", os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_SYNC | os.O_DIRECT, 0o600)
+with open("test.iso", "rb") as source, os.fdopen(fd, "r+b", buffering=0) as target:
     digest = hashlib.file_digest(source, "sha256").hexdigest()
     source.seek(0)
     length = os.fstat(source.fileno()).st_size

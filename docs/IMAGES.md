@@ -12,6 +12,10 @@ An image backup restores the original byte stream. A Nix closure can help **rebu
 | A protected Nix system, `.nfc` archive or store snapshot | Potentially reuse components when rebuilding. None proves the original image is recoverable. |
 | A matching Git commit and lock | Investigate a rebuild. A local commit does not guarantee that inputs, builders or network access are available. |
 
+## Prepare PC media
+
+Registering an ISO preserves an entry in the image inventory. To write it, use **Open for verification and preparation** or **Open export**. The [USB writer](USB.md) requires a verified hybrid NixOS PC export and its matching manifest. An arbitrary ISO, a compressed file or a synthetic export cannot authorize a write.
+
 ## Register and check an image
 
 Use the project catalogue for a known clone or the detached catalogue for an image with no clone. Existing successful jobs can be discovered without reading multi-gigabyte files. Select **Register** to read the bytes. A JSON choice must resolve unambiguously to one sibling image with the same stem. Selecting a file with a different manifest never silently replaces the previous entry. To locate a moved pair, register the new path. Automatic relinking requires one missing entry and byte-identical metadata.

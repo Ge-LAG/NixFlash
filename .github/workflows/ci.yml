@@ -166,8 +166,8 @@ jobs:
         run: python3 -B tests/vault_roundtrip.py
 
   package:
-    # Build once per pull request revision and again on the integrated branch.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    # Allow maintainers to check the native package on demand before a PR.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[test-package]')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency:

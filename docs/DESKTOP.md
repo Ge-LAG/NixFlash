@@ -46,7 +46,7 @@ Install NixFlash, mount an intact backup, open the vault and select a separately
 | Space warning | Check the store, temporary workspace, export and backup filesystems independently. Preview any removal |
 | Missing archive key | Stop writing. Locate the complete key backup. A new key cannot decrypt existing files |
 | Unavailable or incomplete replica | Reconnect the original volume, resolve conflicts and verify the copy. Never prune on that basis |
-| Hardware action unavailable | Keep the verified export. The built-in writer and PC installer are simulations. Imager is a separate application |
+| Hardware action unavailable | Keep the verified export. Check [USB prerequisites](USB.md) for a PC ISO. Raspberry Pi images require Imager. The sample and virtual installer never open a real disk |
 
 ## CLI and desktop coverage
 
@@ -58,6 +58,7 @@ Install NixFlash, mount an intact backup, open the vault and select a separately
 | Image and report | Images, open export, verify | `verify`, `diagnostic` and `lifecycle images`. Redacted reports deliberately omit sensitive details |
 | Systems and closures | Caches and version comparison | `cache` and the existing cache script share the same Python operations. Graphs are desktop views |
 | Snapshots and copies | Vault and external copies | `lifecycle vault` and `lifecycle storage` use the same validated action payloads |
+| [UEFI install media](USB.md) | Images → Prepare USB drive | Real removable USB support through UDisks2 after explicit confirmation. No automatic SSD installation |
 | Experimental media and installer | Virtual workflow | `devices`, `plan-virtual`, `flash-virtual`, `plan-install`, `install-virtual`, `demo`. No real disk authorization |
 
 Run `nixflash doctor` to see the same prerequisite checks as the desktop. Add `--output /absolute/path` to inspect the intended export directory without creating any files. Required tools or permissions marked as blocked need attention. An unknown ARM builder requires confirmation on the host. A successful check alone cannot guarantee that a build or export will succeed.

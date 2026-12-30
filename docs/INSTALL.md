@@ -39,6 +39,10 @@ Minimize to leave the window running. When closing during a build, follow the ch
 
 The command `nixflash --help` lists the Rust commands. `nixflash-cli` directly invokes that CLI. `nixflash cache --help` exposes the installed Python cache commands. Use [the Pi guide](PI.md) and [the cache guide](CACHES.md) for the corresponding operations. The source scripts remain developer entry points.
 
+## USB installer prerequisites
+
+Use the installed package on Linux. It carries the Python D-Bus binding used by the isolated worker. The desktop must provide UDisks2, polkit and an interactive authentication agent. On NixOS verify `services.udisks2.enable` and `security.polkit.enable` if access is unavailable. Leave the program unprivileged. Development launches may lack the binding. The [USB guide](USB.md) explains the hardware checks. Normal builds, exports and Raspberry Pi images do not require a USB drive.
+
 ## Updates and removal
 
 For a modern profile installation, first inspect `nix profile list`. The commands below assume the installed name is `nixflash` and the Nix command and flakes features are enabled. Substitute the exact listed name if it differs.
@@ -65,6 +69,8 @@ nix hash path "$(readlink -f "$sample/app")"
 ```
 
 Record the source revision, host architecture, store path and output hash with test results. A lock file alone does not demonstrate bit-for-bit reproducibility. Compare results from independent clean builds before making that claim.
+
+A maintainer can request the package check on a feature branch with `[test-package]` in the push's head commit message. Pull requests and the integrated branch already run it.
 
 The package install check runs the synthetic, virtual-only demo without the checkout on the runtime path. The CI package job builds on an ephemeral x86-64 runner and attempts a non-root X11 launch from the installed desktop entry in an isolated network namespace. The full and compact empty-session screenshots are retained for seven days as workflow artifacts. Small previews of the disposable session are also available in the CI log. The smoke check checks the required capabilities with `nixflash doctor` and runs the installed image and activity commands with no checkout or network. A mapped, non-blank window does not establish keyboard usability or correct KDE pinning. Test the following separately in each supported Plasma session.
 
