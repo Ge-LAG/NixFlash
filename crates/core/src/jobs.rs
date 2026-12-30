@@ -151,6 +151,10 @@ impl Registry {
                 job.state = "interrupted".to_owned();
                 job.event("interrupted");
                 self.save(&job)?;
+                let flag = self.0.join(format!("{id}.cancel"));
+                if open(&flag, false).is_ok() {
+                    let _ = fs::remove_file(flag);
+                }
             }
             jobs.push(job);
         }
@@ -159,9 +163,13 @@ impl Registry {
     }
 
     pub fn history(&self) -> io::Result<Vec<Job>> {
+        let current = self.scan(false)?;
+        if !current.iter().any(|job| job.state == "running") {
+            return Ok(current);
+        }
         match self.lock() {
             Ok(_lease) => self.scan(true),
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.scan(false),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(current),
             Err(e) => Err(e),
         }
     }
@@ -174,12 +182,12 @@ impl Registry {
 
     pub fn cancel(&self, id: &str) -> io::Result<()> {
         check_id(id)?;
-        if self.read(id)?.state != "running" {
+        if !self.read(id)?.cancellable() {
             return Err(invalid());
         }
         let path = self.0.join(format!("{id}.cancel"));
         open(&path, true)?;
-        if self.read(id)?.state != "running" {
+        if !self.read(id)?.cancellable() {
             let _ = fs::remove_file(path);
             return Err(invalid());
         }
@@ -225,6 +233,10 @@ impl Registry {
 }
 
 impl Job {
+    fn cancellable(&self) -> bool {
+        self.state == "running" && self.manifest.is_none()
+    }
+
     fn event(&mut self, phase: &str) {
         if self.events.last().is_some_and(|e| e["phase"] == phase) {
             return;
@@ -309,6 +321,22 @@ impl Worker {
         destination: &Path,
         archive: bool,
     ) -> Result<ExportedImage, CoreError> {
+        let destination = match destination.symlink_metadata().and_then(|meta| {
+            if meta.is_dir() {
+                destination.canonicalize()
+            } else {
+                Err(invalid())
+            }
+        }) {
+            Ok(dir) if !dir.starts_with(&request.snapshot.root) => dir,
+            _ => {
+                self.job.state = "failed".into();
+                self.job.error = Some("invalid_project".into());
+                self.registry.save(&self.job)?;
+                return Err(CoreError::InvalidProject("invalid output directory".into()));
+            }
+        };
+        let destination = destination.as_path();
         if builder.incremental() != self.job.incremental
             || self.job.path != request.snapshot.root
             || self.job.revision != request.snapshot.revision
@@ -316,12 +344,10 @@ impl Worker {
             || self.job.profile != request.profile.id
             || (archive && !self.job.incremental)
         {
+            self.job.state = "failed".into();
+            self.job.error = Some("consent_required".into());
+            self.registry.save(&self.job)?;
             return Err(CoreError::ConsentRequired);
-        }
-        let destination = destination.canonicalize()?;
-        let destination = destination.as_path();
-        if destination.starts_with(&request.snapshot.root) {
-            return Err(CoreError::InvalidProject("export inside source".into()));
         }
         let flag = self.registry.0.join(format!("{}.cancel", self.job.id));
         let cancel = AtomicBool::new(false);
@@ -372,7 +398,7 @@ impl Worker {
                 if archive {
                     self.job.event("archiving");
                     self.registry.save(&self.job)?;
-                    self.job.archive = archive_build(request);
+                    self.job.archive = archive_build(request, &self._lease);
                     if self.job.archive.is_none() {
                         self.job.error = Some("archive_failed".into());
                     }
@@ -394,6 +420,10 @@ impl Worker {
     }
 }
 
+pub fn free_space(path: &Path) -> Option<u64> {
+    fs2::available_space(path).ok()
+}
+
 pub fn system_tool(name: &str) -> Option<PathBuf> {
     if name.is_empty()
         || !name
@@ -409,16 +439,15 @@ pub fn system_tool(name: &str) -> Option<PathBuf> {
             crate::project::TOOL_PATH,
         )))
         .map(|dir| dir.join(name))
-        .find(|bin| {
-            bin.canonicalize().is_ok_and(|p| {
-                (p.starts_with("/nix/store") || p.starts_with("/usr/bin"))
-                    && p.metadata()
-                        .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
-            })
+        .filter_map(|bin| bin.canonicalize().ok())
+        .find(|p| {
+            (p.starts_with("/nix/store") || p.starts_with("/usr/bin"))
+                && p.metadata()
+                    .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
         })
 }
 
-fn archive_build(request: &BuildRequest) -> Option<PathBuf> {
+fn archive_build(request: &BuildRequest, lease: &File) -> Option<PathBuf> {
     use std::process::{Command, Stdio};
     let project = &request.snapshot;
     let result = Command::new(system_tool("python3")?)
@@ -433,7 +462,7 @@ fn archive_build(request: &BuildRequest) -> Option<PathBuf> {
         .arg(format!("--revision={}", project.revision))
         .arg(format!("--lock={}", project.lock_sha256))
         .arg(format!("--profile={}", request.profile.id))
-        .stdin(Stdio::null())
+        .stdin(Stdio::from(lease.try_clone().ok()?))
         .stderr(Stdio::null())
         .output()
         .ok()?;

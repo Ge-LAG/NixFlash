@@ -129,6 +129,7 @@ impl Options {
             }
         })?;
         eprintln!("NixFlash • {}", worker.current().id);
+        let id = worker.current().id.clone();
         let job = BuildMonitor::new(self.eco);
         let terminal = io::stderr().is_terminal();
         let interactive = terminal && std::env::var("TERM").is_ok_and(|v| v != "dumb");
@@ -160,6 +161,14 @@ impl Options {
             let _ = stop.send(());
             result
         });
+        if archive && result.is_ok() {
+            let jobs = registry.history()?;
+            if let Some(path) = jobs.iter().find(|j| j.id == id).and_then(|j| j.archive.as_ref()) {
+                eprintln!("Archive • {path:?}");
+            } else {
+                eprintln!("Archive indisponible • image vérifiée et conservée");
+            }
+        }
         let (outcome, label) = match &result {
             Ok(_) => (Outcome::Verified, "Image relue et vérifiée"),
             Err(CoreError::Cancelled) => (Outcome::Cancelled, "Préparation annulée"),

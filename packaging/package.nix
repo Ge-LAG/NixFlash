@@ -33,7 +33,8 @@ pkgs.rustPlatform.buildRustPackage {
   buildFeatures = [ "nixflash-desktop/custom-protocol" ];
 
   nativeBuildInputs = with pkgs; [
-    pkg-config wrapGAppsHook3 librsvg desktop-file-utils python3 writableTmpDirAsHomeHook
+    pkg-config wrapGAppsHook3 makeShellWrapper librsvg desktop-file-utils python3
+    writableTmpDirAsHomeHook
   ];
   buildInputs = with pkgs; [
     gtk3 glib glib-networking webkitgtk_4_1 libsoup_3 openssl librsvg
@@ -83,8 +84,9 @@ pkgs.rustPlatform.buildRustPackage {
   # and the argv[0] used by GTK on X11 matches StartupWMClass.
   dontWrapGApps = true;
   postFixup = ''
-    wrapProgram "$out/bin/nixflash-cli" --prefix PATH : '${tools}' --run 'umask 077'
-    wrapGApp "$out/bin/nixflash-desktop" \
+    # The binary wrapper in wrapGAppsHook3 does not support --run.
+    wrapProgramShell "$out/bin/nixflash-cli" --prefix PATH : '${tools}' --run 'umask 077'
+    wrapProgramShell "$out/bin/nixflash-desktop" "''${gappsWrapperArgs[@]}" \
       --argv0 NixFlash --prefix PATH : '${tools}' --run 'umask 077' \
       --prefix XDG_DATA_DIRS : '${pkgs.shared-mime-info}/share:${pkgs.hicolor-icon-theme}/share'
   '';

@@ -77,12 +77,14 @@ def digest(data):
 
 def tool(name):
     for base in (SYSTEM + ":" + os.environ.get("PATH", "")).split(":"):
-        if not base or (base not in SYSTEM.split(":") and not base.startswith("/nix/store/")):
+        if not base or ".." in Path(base).parts or (base not in SYSTEM.split(":") and not base.startswith("/nix/store/")):
             continue
         exe = Path(base) / name
         if exe.is_file() and os.access(exe, os.X_OK):
-            if base in SYSTEM.split(":") or exe.resolve().is_relative_to("/nix/store"):
+            if base in SYSTEM.split(":"):
                 return str(exe)
+            if exe.resolve().is_relative_to("/nix/store"):
+                return str(exe.resolve())
     raise Refused(f"Outil manquant : {name}. Utiliser le lanceur NixFlash.")
 
 
@@ -372,16 +374,24 @@ def external_copy(source, folder, repo, progress):
             and folder.is_dir() and not folder.is_relative_to(repo)
             and not folder.is_relative_to(Path.home() / ".config/nixflash"),
             "Choisir un dossier distinct du clone et du dossier de clé.")
-    size = regular(source).stat().st_size
+    expected_source = regular(source).stat()
+    size = expected_source.st_size
     capacity(folder, size)
     # Exclusive publication on filesystems without hardlinks, including exchange drives.
     # An interrupted external file must be verified before use, as for any external copy.
     with contextlib.ExitStack() as context:
+        reader = context.enter_context(os.fdopen(
+            os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"))
+        st = os.fstat(reader.fileno())
+        require(os.path.samestat(expected_source, st) and stat.S_ISREG(st.st_mode)
+                and st.st_uid == os.getuid() and st.st_nlink == 1 and st.st_size == size
+                and reader.read(len(MAGIC)) == MAGIC)
+        reader.seek(0)
         dfd = os.open(folder, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
         context.callback(os.close, dfd)
         require(Path(f"/proc/self/fd/{dfd}").resolve() == folder)
         fd = os.open(source.name, os.O_NOFOLLOW | os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600, dir_fd=dfd)
-        with os.fdopen(fd, "w+b") as output, source.open("rb") as reader:
+        with os.fdopen(fd, "w+b") as output:
             expected = hashlib.sha256()
             while chunk := reader.read(BLOCK):
                 output.write(chunk)
@@ -594,6 +604,8 @@ class Catalog:
             require(hmac.compare_digest(private_bytes(marker), digest(content).encode()),
                     "Clé de cache différente de l’original.")
         elif create:
+            recipient = run("age-keygen", "-y", data=content).decode().strip()
+            require(re.fullmatch("age1[a-z0-9]+", recipient), "Identité age incompatible.")
             publish(marker, digest(content).encode())
         return secret
 
@@ -815,6 +827,14 @@ def execute(args):
         return Progress(catalog.directory, args.target).read()
     # The post-build worker already owns the build lease in its parent.
     post_build = args.action == "archive_build" and args.desktop
+    if post_build:
+        # Rust passes a duplicate of the lease as stdin, including across exec.
+        # Neither a public flag nor a fabricated job identifier grants a bypass.
+        lease = Path.home() / ".local/share/nixflash/jobs-v1/active.lock"
+        st = os.fstat(0)
+        require(os.path.samestat(st, lease.lstat()) and stat.S_ISREG(st.st_mode)
+                and st.st_uid == os.getuid() and st.st_nlink == 1 and not st.st_mode & 0o077)
+        fcntl.flock(0, fcntl.LOCK_EX | fcntl.LOCK_NB)
     exclusive = args.action not in ("list", "inspect_manifest", "compare", "verify", "check_key") and not post_build
     with contextlib.ExitStack() as stack:
         if exclusive:
