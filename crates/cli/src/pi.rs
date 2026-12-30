@@ -15,6 +15,9 @@ pub(super) struct Reuse {
     /// Conserver le système du profil contre le nettoyage du store Nix.
     #[arg(long, conflicts_with = "inspect")]
     incremental: bool,
+    /// Archiver également le système une fois vérifié.
+    #[arg(long, requires = "incremental")]
+    archive: bool,
 }
 
 fn confirm(prompt: &str, phrase: &str) -> Result<()> {
@@ -92,6 +95,7 @@ pub(super) fn run(
         workspace: workspace.path().to_path_buf(),
     };
     if reuse.plan {
+        let _lease = nixflash_core::jobs::Registry::local()?.exclusive()?;
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let plan = NixBuilder::default().plan(&request, &cancel)?;
         let count = |n: Option<u64>| n.map_or_else(|| "?".to_owned(), |v| v.to_string());
@@ -120,8 +124,8 @@ pub(super) fn run(
         eprintln!("Réutilisation du store • système puis image, compteurs distincts.");
         builder = builder.with_system_root(dir.path().to_owned());
     }
-    let exported = dashboard.run(builder, &request, dir.path())?;
     let saved = dir.keep();
+    let exported = dashboard.run(builder, &request, &saved, reuse.archive)?;
     if reuse.incremental {
         let root = saved.join(format!("gc-{id}/system"));
         eprintln!("Système conservé • garder ce lien à sa place pour protéger le cache {root:?}");

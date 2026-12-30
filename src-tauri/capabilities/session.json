@@ -1,0 +1,6 @@
+{
+  "identifier": "session-events",
+  "description": "Handle close requests on the local main window during builds.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

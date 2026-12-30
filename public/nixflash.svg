@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>NixFlash</title>
+  <defs>
+    <linearGradient id="slate" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#213754"/>
+      <stop offset="1" stop-color="#08111f"/>
+    </linearGradient>
+    <linearGradient id="current" x1="0" y1="0" x2="0.35" y2="1">
+      <stop stop-color="#bfffee"/>
+      <stop offset="1" stop-color="#54e0c7"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="122" height="122" rx="29" fill="url(#slate)" stroke="#425982" stroke-width="2"/>
+  <path fill="#54e0c7" d="M22 99V29a5 5 0 0 1 5-5h12l16 21-10 15-5-7v46a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5Z"/>
+  <path fill="#a898ff" d="M106 29v70a5 5 0 0 1-5 5H89L73 83l10-15 5 7V29a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5Z"/>
+  <path fill="url(#current)" d="m79 17-36 54h18l-12 40 36-54H67Z"/>
+</svg>

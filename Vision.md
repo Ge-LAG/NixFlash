@@ -115,7 +115,7 @@ Select a trusted configuration, check prerequisites, build and keep an image, id
 
 ### Experience and tone
 
-French is offered first, with an English version. The screens always distinguish the source, the destination machine and the medium to be erased. Each error names the stage, what has changed and what can be resumed. Color is never the sole carrier of an alert.
+The desktop follows the system language and offers a persistent choice of French or English. The screens always distinguish the source, the destination machine and the medium to be erased. Each error names the stage, what has changed and what can be resumed. Color is never the sole carrier of an alert.
 
 <a id="hypothèses-de-lagent-po"></a>
 
@@ -138,5 +138,7 @@ Evaluate remote repository import, Windows usage, encrypted installations and re
 ## Change log
 
 <!-- JOURNAL -->
+
+- 2026-12-30 · Extend the local desktop workflow to cover version history, verified image copies, signed closure archives and independent encrypted snapshots. A project can move. A version can be restored without an earlier snapshot. An image remains distinct from its system closure. Cleaning up is a separate, supervised decision. Hardware evidence remains a separate qualification.
 
 - 2026-12-25 · Part A and decisions D1–D3 approved. Virtual M1–M4 MVP, synthetic images accepted for initial evidence, Rust/Tauri 2/React stack confirmed. No test on physical media authorized.

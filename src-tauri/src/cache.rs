@@ -3,7 +3,7 @@
 use crate::{Engine, EngineError, EngineResult};
 use nixflash_core::{validate_consent, Consent};
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 #[derive(Deserialize)]
@@ -18,27 +18,17 @@ pub struct CacheRequest {
     id: String,
     file: String,
     confirm: String,
-}
-
-fn python() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .filter(|dir| dir.starts_with("/nix/store"))
-        .map(|dir| dir.join("python3"))
-        .filter(|exe| {
-            exe.canonicalize()
-                .is_ok_and(|p| p.starts_with("/nix/store") && p.is_file())
-        })
-        .chain([
-            PathBuf::from("/run/current-system/sw/bin/python3"),
-            PathBuf::from("/usr/bin/python3"),
-        ])
-        .find(|exe| exe.is_file())
+    #[serde(default)]
+    target: String,
 }
 
 impl Engine {
     pub fn manage_cache(&self, request: CacheRequest) -> EngineResult<String> {
-        let _lease = self.reserve_build()?;
+        let _lease = if request.action == "progress" {
+            None
+        } else {
+            Some(self.reserve_build()?)
+        };
         let project = self.inspect_project(Path::new(&request.path))?;
         let consent = Consent {
             accepted: request.accepted,
@@ -47,7 +37,9 @@ impl Engine {
         };
         validate_consent(&project, &consent)?;
         match request.action.as_str() {
-            "list" | "release" | "pin" | "archive" | "verify" | "restore" => {}
+            "list" | "release" | "pin" | "archive" | "verify" | "restore" | "restore_admin" => {}
+            "compare" | "progress" if !request.target.is_empty() => {}
+            "check_key" | "restore_key" if !request.file.is_empty() => {}
             "inspect_manifest" if !request.file.is_empty() => {}
             "probe" | "protect" => {
                 let declared = project.profiles.iter().any(|p| p.id == request.profile);
@@ -57,7 +49,7 @@ impl Engine {
             }
             _ => return Err(EngineError::Input),
         }
-        let worker = python().ok_or(EngineError::Input)?;
+        let worker = nixflash_core::jobs::system_tool("python3").ok_or(EngineError::Input)?;
         let result = Command::new(worker)
             .current_dir("/")
             .env_clear()
@@ -75,6 +67,7 @@ impl Engine {
             .arg(format!("--id={}", request.id))
             .arg(format!("--file={}", request.file))
             .arg(format!("--confirm={}", request.confirm))
+            .arg(format!("--target={}", request.target))
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()?;

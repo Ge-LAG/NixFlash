@@ -45,14 +45,21 @@ fn check_layout(image: &Path, size: u64) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The expected manifest must come directly from this session's Nix export.
+/// Compare against a retained export or a separately trusted fingerprint.
 /// A sidecar reloaded from disk alone never establishes provenance.
 pub fn prepare_catalog(
     image: &Path,
     sidecar: &Path,
     expected: &ImageManifest,
 ) -> Result<PathBuf, CoreError> {
-    if expected.builder != BuilderKind::Nix
+    if !crate::project::valid_revision(&expected.source_revision)
+        || expected.profile_id.is_empty()
+        || expected.profile_id.len() > 64
+        || !expected
+            .profile_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        || expected.builder != BuilderKind::Nix
         || expected.architecture != Architecture::Aarch64
         || expected.profile_kind != ProfileKind::SdCard
         || image.extension().and_then(|v| v.to_str()) != Some("img")

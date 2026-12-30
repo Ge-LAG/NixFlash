@@ -2,18 +2,28 @@
 
 # Monitor a NixOS build
 
-Monitoring begins after approval of the project and its revision. It covers the task started from this version of NixFlash. It does not attach to an already-running build, does not alter the target system and requires no medium.
+[Install NixFlash](INSTALL.md) and open **History** in the [desktop application](DESKTOP.md). It shows builds recorded by the desktop and CLI under the same local account. You can reopen the window during a build. Arbitrary Nix processes, older builds without a NixFlash job record and operations on other accounts are outside this history. You need no card to monitor a build.
 
 <a id="depuis-le-bureau-ou-le-terminal"></a>
 
 ## From the desktop or terminal
 
-In the native window, select the profile, then the desired options before clicking **Build and export** (Construire et exporter). Both checkboxes are disabled by default. The browser demonstration queries no sensors.
+For a new build, review the [project and profile](PI.md), select any desired options, then choose **Build and export**. **Temporary power saver** and **Notify me when finished** are optional. The sample demonstration queries no sensors.
 
-In Konsole, for a new build without opening Imager, use for example the following command with a trusted clone.
+- **Follow build** opens the current task. In **History**, choose an entry by time, profile and revision. Check the project path. **Local events and details** shows additional evidence. If a refresh fails, the last displayed status may be stale. Use **Refresh** before acting.
+- To leave a desktop build running, minimize the window or choose **Continue in background** when offered. Stay signed in and keep the machine awake. Reopen NixFlash to check the outcome. A terminal build still depends on its originating process. Keep that terminal open.
+- To stop a build, check the selected operation, choose **Cancel build** and then **Confirm stop**. Wait for the history entry to show the outcome. An archive already in progress must finish. Closing the window alone does not request cancellation.
+- After an interruption or cancellation, use **Inspect project again**. Review the current revision, lock and destination before retrying. Completed Nix outputs may be reused. An incomplete build step can start over. A partial export is unsafe to use.
+- When the export is available, choose **Verify and open image**. If an optional archive failed, check the [image](IMAGES.md) and [component archive](CACHES.md) separately. A verified image can still be usable.
+
+### Optional terminal controls
+
+Use `nixflash jobs` to list recorded operations and `nixflash jobs JOB_ID` to inspect one. Replace `JOB_ID` with the full identifier. Only if you intend to stop that specific build, use `nixflash cancel JOB_ID`. Query it again to check the result. Keep the JSON private because it can contain paths and project details.
+
+To start a new build with the installed CLI, use a trusted clone and an existing output folder outside it. Developers can substitute `bash scripts/pi.sh` for `nixflash pi` from the NixFlash checkout.
 
 ```bash
-bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --eco --notify
+nixflash pi "$HOME/DEV/my-pi" --profile pi5 --output "$HOME" --eco --notify
 ```
 
 | Choice | Effect |
@@ -30,20 +40,21 @@ The `pi` and `export` commands accept these options for an actual build. Standar
 
 ## Interpreting the dashboard
 
-1. **Preparation.** NixFlash checks launch conditions and, if requested, verifies Eco mode.
+1. **Preparation.** NixFlash checks launch conditions and, if requested, verifies power saver mode.
 2. **Nix build.** An active component, simultaneous builds and ongoing substitutions are shown according to the events received. The completed / planned counter concerns Nix builds. The total may change. The substitution of a package from a cache, compile duration and image size cannot be inferred from this counter.
 3. **Export.** NixFlash writes the raw bytes while calculating their SHA-256, with decompression if needed.
-4. **Read-back.** The software reads the image back and compares its size and fingerprint with the manifest. Success applies only to these files. If Imager is opened, that happens afterwards.
+4. **Read-back.** The software reads the image back and compares its size and fingerprint with the manifest. Success applies only to these files. Any later handoff to Imager is separate.
+5. **Protection and archiving.** These phases depend on the selected options. A retained system can keep many GiB in the Nix store. An encrypted archive also needs temporary space and a separate key backup.
 
-Monitoring uses `internal-json` events emitted on Nix's standard error. This internal format may evolve. Missing or unknown events, an already populated cache, or a long stage with no new messages can leave the details empty. Elapsed time remains visible. No overall percentage or estimated completion time is extrapolated.
+Monitoring uses `internal-json` events emitted on Nix's standard error. This internal format may evolve. Missing or unknown events, an already populated cache, or a long stage with no new messages can leave the details empty. Elapsed time remains visible. **Estimated remaining** counts reported build steps. It gives no overall percentage or estimated finish time.
 
 CPU load and RAM concern the entire local machine, even if computation is delegated to a remote builder. The first CPU calculation requires two readings. Temperature comes from a recognized processor or SoC sensor, notably Tctl on some AMD processors. AMDGPU watts correspond to the available GPU or APU sensor. They do not measure power at the wall. An unknown measurement remains unavailable. Monitoring does not set any thermal threshold.
 
 <a id="mode-éco-et-notification"></a>
 
-## Eco mode and notification
+## Temporary power saver and notification
 
-The profile is read using `powerprofilesctl get`. The Eco option uses a temporary hold through `powerprofilesctl launch --profile power-saver`. The profile affects the entire computer. NixFlash checks the active profile before launching Nix. If the service or profile is missing, the task is refused. Check the service or restart without this option. Manual intervention or a service restart may interrupt the hold. Monitoring reports this if reading no longer confirms Eco mode. No forced reactivation takes place.
+The profile is read using `powerprofilesctl get`. The power saver option uses a temporary hold through `powerprofilesctl launch --profile power-saver`. The profile affects the entire computer. NixFlash checks the active profile before launching Nix. If the service or profile is missing, the task is refused. Check the service or restart without this option. Manual intervention or a service restart may interrupt the hold. Monitoring reports this if reading no longer confirms power saver mode. No forced reactivation takes place.
 
 When computation and verification end, NixFlash closes the channel of the holding program, including on error. The service then decides which profile to use based on other active requests. NixFlash never invokes `powerprofilesctl set`. The hold does not prevent suspension. To check behavior from a second Linux terminal, use `powerprofilesctl get` and `powerprofilesctl list-holds` before, during and after the test.
 

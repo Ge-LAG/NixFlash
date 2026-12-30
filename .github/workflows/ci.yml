@@ -8,13 +8,28 @@ permissions:
   contents: read
 
 jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Rust format and full diff
+        run: cargo fmt --all -- --check
+
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -22,29 +37,52 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Rust format
-        run: cargo fmt --all -- --check
       - name: Rust lints
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Rust tests
+        if: ${{ !cancelled() }}
         run: cargo test --locked --workspace
+      - name: Exercise cross-process jobs in a private test home
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked -p nixflash-cli
+          NIXFLASH_TEST_CLI="$PWD/target/debug/nixflash" python3 -IB tests/test_shared_jobs.py -v
       - name: Frontend dependencies
+        if: ${{ !cancelled() }}
         run: npm ci --no-audit --no-fund
       - name: Frontend typecheck
+        if: ${{ !cancelled() }}
         run: npm run check
       - name: Frontend tests
+        if: ${{ !cancelled() }}
         run: npm test -- --reporter=dot
       - name: Frontend build
+        if: ${{ !cancelled() }}
         run: npm run build
       - name: Public plan
+        if: ${{ !cancelled() }}
         run: python scripts/verifier_plan.py
+      - name: Install lifecycle test tools on this disposable runner
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age zstd restic
       - name: Python tests
+        if: ${{ !cancelled() }}
         run: python -m unittest discover -s tests -v
       - name: Diff hygiene
+        if: ${{ !cancelled() }}
         run: |
           bash -n scripts/pi.sh
           bash -n scripts/cache.sh
           bash -n scripts/desktop.sh
+          bash -n packaging/launcher.sh
+          bash -n packaging/smoke.sh
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
+          else
+            git diff --check HEAD^ HEAD
+          fi
           git diff --check
 
   linux:
@@ -80,7 +118,7 @@ jobs:
 
   cache-roundtrip:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +133,7 @@ jobs:
         if: matrix.store == 'single'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age nix-bin
+          sudo apt-get install -y --no-install-recommends age nix-bin restic zstd
           sudo mkdir -p /etc/nix
           printf '%s\n' 'sandbox = false' 'substituters =' 'build-users-group =' | sudo tee /etc/nix/nix.conf
           sudo install -d -o "$USER" -g "$(id -gn)" /nix /nix/store /nix/var /nix/var/nix
@@ -104,7 +142,7 @@ jobs:
         if: matrix.store == 'daemon'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age nix-bin
+          sudo apt-get install -y --no-install-recommends age nix-bin restic zstd
           sudo mkdir -p /etc/nix
           sudo groupadd --system nixflash-builders
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin -g nixflash-builders -G nixflash-builders nixflash-builder
@@ -117,3 +155,52 @@ jobs:
         env:
           NIXFLASH_DISPOSABLE_STORE: ${{ matrix.store == 'single' && 'yes' || 'daemon' }}
         run: python3 -B tests/cache_roundtrip.py
+      - name: Check encrypted snapshots, replica, retention and clean restore
+        env:
+          NIXFLASH_DISPOSABLE_STORE: ${{ matrix.store == 'single' && 'yes' || 'daemon' }}
+        run: python3 -B tests/vault_roundtrip.py
+
+  package:
+    # Build once per pull request revision and again on the integrated branch.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: desktop-package-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - name: Check the locked flake and build the native Linux package
+        run: |
+          nix flake check --no-build --no-update-lock-file
+          nix build --no-update-lock-file --print-build-logs .#nixflash
+          nix path-info --json "$(readlink -f result)"
+          nix hash path "$(readlink -f result)"
+      - name: Launch from the installed desktop entry without network access
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends dbus-daemon desktop-file-utils fonts-dejavu-core imagemagick libglib2.0-bin x11-utils xauth xdotool xvfb
+          # Root creates only the disposable empty network namespace.
+          # Drop credentials before starting D-Bus, Xvfb or any application.
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --reset-env \
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1366x850x24' \
+            bash "$PWD/packaging/smoke.sh" "$(readlink -f result)" "$RUNNER_TEMP/nixflash.png"
+      - name: Provide compact previews of the isolated session to log-only reviewers
+        run: |
+          for screenshot in "$RUNNER_TEMP/nixflash.png" "$RUNNER_TEMP/nixflash-compact.png"; do
+            echo "::group::Synthetic $(basename "$screenshot") preview"
+            convert "$screenshot" -strip -resize '960x>' -quality 76 jpg:- | base64 --wrap 240
+            echo "::endgroup::"
+          done
+      - name: Retain the empty synthetic session for visual review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nixflash-x11
+          path: |
+            ${{ runner.temp }}/nixflash.png
+            ${{ runner.temp }}/nixflash-compact.png
+          if-no-files-found: error
+          retention-days: 7

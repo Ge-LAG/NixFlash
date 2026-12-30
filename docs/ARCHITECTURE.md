@@ -2,9 +2,9 @@
 
 # NixFlash architecture
 
-> **Status as of December 25, 2026.** The Rust/Tauri 2/React stack is confirmed. The implementation and evidence for the virtual MVP are described in [docs/MVP.md](MVP.md); the following sections retain the product target and do not constitute hardware qualification.
+> The [virtual MVP](MVP.md) describes the initial safety model. See [the desktop guide](DESKTOP.md) for implemented paths and [validation](VALIDATION.md) for evidence. Physical media and PC installation below remain qualification targets.
 
-The first version targets a shared Rust engine between a local command and a Tauri window. The window presents intentions and results. The engine verifies each transition, even if requested directly by the local command.
+NixFlash shares a Rust engine between a local command and a Tauri window. The window presents intentions and results. The engine verifies each transition, even if requested directly by the local command.
 
 <a id="modules-du-mvp"></a>
 
@@ -85,3 +85,29 @@ On the target PC, verify availability of all elements before proposing erasure. 
 - [UDisks2 Block API](https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.Block.html)
 - [Secrets and the Nix store](https://nix.dev/manual/nix/stable/store/secrets)
 - [Installation with Disko](https://github.com/nix-community/disko/blob/master/docs/disko-install.md)
+
+## Desktop process model
+
+The installed dispatcher selects the GUI with no arguments, the CLI when given a command and the cache worker for the existing cache workflow. The Tauri window makes named requests. It has no generic shell interface. The UI can display an approved project and a proposed operation. Rust validates the current files, lock digest, profile, revision and export location again.
+
+- A desktop build re-executes the installed binary in worker mode. Its one-time request and start acknowledgement travel over inherited pipes. The worker has its own process group. Closing the frontend need not end the build. An interactive CLI build owns its own worker lifetime.
+- A per-account lock in `jobs-v1` serializes incompatible operations. Private, atomically replaced records expose a random operation ID, events, actual observations and final locations to the CLI and desktop. A matching cancellation marker is consumed by the owner. No reader signals an arbitrary process. Loss of the lease before a terminal result makes the job interrupted.
+- The same lock is acquired before cache or lifecycle mutations. The optional archive stage can inherit the existing lease after checking the inode. Cross-client attachment and cancellation apply to monitored builds. Image, vault and replica commands have a separate bounded activity journal without inputs. A receipt is distinct from a running process.
+- GUI Git updates fetch the matching origin branch via a temporary repository, verify ancestry, import objects and display the proposed target. The in-memory approval is consumed once and bound to the path, revision, lock, branch and target. The checkout must remain clean. Approval for building the updated source is separate.
+- Python workers are embedded as reviewed source, extracted into a private directory by the Rust adapter and started in isolated mode. The packaged launcher supplies the runtime. No configuration project chooses the worker code.
+
+## Persistence boundaries
+
+| Data | Durable identity | Recovery boundary |
+| --- | --- | --- |
+| Recent items and local image history | Canonical path and local metadata | Reinspect moved clones and reimport verified pairs |
+| Export | Profile, Git commit, lock digest, image digest | Read back the exact image and manifest |
+| System closure | Nix store path, recursive references, NAR hashes | Use a known protection, standalone archive or verified snapshot |
+| Snapshot | Repository ID, snapshot ID, project identity and version | Reindex authenticated trees without an original checkout |
+| Replica | Independent repository ID and manifest digests | Compare previous receipts with a fresh read-back |
+
+The storage engine deliberately uses a signed Nix file cache as the interoperability boundary. A plain shared binary cache would expose store path names and reference metadata. Individual randomized encrypted archives preserve portability but repeat payloads. Restic format 2 supplies encrypted metadata, authenticated content, chunk reuse across complete trees and repository-aware pruning. Every snapshot remains logically complete. NixFlash stages and checks the full closure even if the repository only needs new blobs. This costs local reads and temporary space.
+
+Treat each vault and its intended replicas as a trust domain. Do not mix independent customers in a single vault. Separate accounts and separately secured recovery keys isolate independent domains. Directory observers can still infer file sizes, timing and repository growth. Authenticated contents alone cannot prove freshness following rollback of an entire remote copy. Compare with separately retained receipts.
+
+See [the vault format](VAULT.md), [image lifecycle](IMAGES.md) and [storage protocol](STORAGE.md). No cloud provider, background synchronization service or private Git credential is required by the backup engine.

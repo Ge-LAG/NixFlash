@@ -88,6 +88,10 @@ with tempfile.TemporaryDirectory() as work:
     assert len(state["entries"]) == 2
     assert state["total_bytes"] < sum(e["bytes"] for e in state["entries"])
     assert all(e["shared_bytes"] for e in state["entries"])
+    target = next(e["id"] for e in state["entries"] if e["id"] != token)
+    pair = cli("compare", "--id", token, "--target", target)["comparison"]
+    assert pair["shared"]["count"] == 1 and pair["added"]["count"] == pair["removed"]["count"] == 1
+    assert state["shared_bytes"] + sum(e["exclusive_bytes"] for e in state["entries"]) == state["total_bytes"]
     assert cli("probe", "--revision", old)["probe"]["path"] == path
     # The clone advanced. Discover V1 from its manifest without changing branches.
     history = home / "old.json"
@@ -120,7 +124,11 @@ with tempfile.TemporaryDirectory() as work:
     key.rename(home / "key-backup")
     cli("verify", "--file", archive, fail=True)
     cli("archive", "--id", token, fail=True)
-    (home / "key-backup").rename(key)
+    check = cli("check_key", "--file", home / "key-backup")
+    cli("restore_key", "--file", home / "key-backup", "--confirm", "0" * 64, fail=True)
+    cli("restore_key", "--file", home / "key-backup", "--confirm", check["key_proof"])
+    assert key.read_bytes() == (home / "key-backup").read_bytes()
+    cli("restore_key", "--file", home / "key-backup", "--confirm", check["key_proof"], fail=True)
     bad = home / "broken.nfc"
     bad.write_bytes(archive.read_bytes()[:-1])
     cli("verify", "--file", bad, fail=True)

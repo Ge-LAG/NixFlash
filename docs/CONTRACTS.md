@@ -1,6 +1,6 @@
 <a id="contrats-du-mvp"></a>
 
-# MVP contracts
+# Application contracts
 
 The shared Rust types in `nixflash-core` and `nixflash-device` and their TypeScript equivalents in `ui/contracts.ts` form the boundary between phases. Root paths and raw logs are never serialized in a shareable report.
 
@@ -11,7 +11,7 @@ The shared Rust types in `nixflash-core` and `nixflash-device` and their TypeScr
 - `crates/core`: inspection without evaluation, consent, declared profiles, Nix or synthetic build, atomic export, SHA-256 manifest and diagnostic based on an allowlist of fields.
 - `crates/device`: read-only inventory, protections, plan bound to the image and identity, revocable confirmation, bounded copy to a regular file, synchronization and read-back.
 - `crates/installer`: offline bundle, second confirmation, exclusion of the drive and control disks, virtual installation and recovery after interruption.
-- `crates/cli` and `src-tauri`: adapters with no security logic of their own; they call the same engines.
+- The CLI and Tauri adapters validate their own inputs and use the same Rust and embedded Python operations.
 - `ui`: French/English workflow, keyboard accessibility, explicit alerts and an interface service replaceable by a demonstration adapter.
 
 <a id="interdits"></a>
@@ -25,3 +25,11 @@ No block device path is accepted by the virtual functions. Symbolic links, non-r
 ## Evidence
 
 Each claim distinguishes synthetic or built image, simulated or real copy, read-back and observed boot. A feature that cannot be executed in the sandbox is documented as unverified.
+
+## Persistent operations and receipts
+
+The `jobs` command reads the same history as the desktop. IDs are 32 lowercase hexadecimal characters. The worker owns an advisory lock, validates the requested revision and writes bounded JSON snapshots. Terminal states are `succeeded`, `failed`, `cancelled` and `interrupted`. A succeeded image can carry an `archive_failed` warning. The separate archive outcome must be checked before discarding anything.
+
+The `lifecycle` command takes an area and action plus one JSON object of at most 128 KiB on standard input. Command fields override JSON action and area. TypeScript submits the same object via Tauri. Both use a fixed dispatcher, a bounded reply and stable error codes. `printf '{}\n' | nixflash lifecycle activity list` reads the last 100 tracked requests. These records contain time, operation ID, action and state. A successful preview records a successful check only. Consult the corresponding result or repository receipt to confirm publication.
+
+The three operation surfaces are [images](IMAGES.md), [vault](VAULT.md) and [storage](STORAGE.md). A destructive confirmation must identify the exact target and pass a fresh preflight. A replica receipt concerns read-back of a directory at a specific time. Local presence cannot certify a cloud copy. The engine cannot revoke a remote writer or prove that a synchronized directory has finished downloading.

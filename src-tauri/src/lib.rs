@@ -2,6 +2,7 @@ pub mod cache;
 #[cfg(feature = "desktop")]
 mod commands;
 mod engine;
+pub mod session;
 
 pub use engine::{
     BuildOptions, DeviceInventory, Engine, EngineError, EngineResult, ExportLocation,
@@ -21,6 +22,14 @@ pub fn run() {
         }
     }
 
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--nixflash-worker")
+    {
+        session::worker();
+        return;
+    }
+
     tauri::Builder::default()
         .setup(|app| {
             let root = app.path().app_data_dir()?;
@@ -29,13 +38,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::desktop_action,
             commands::inspect_project,
             commands::list_profiles,
             commands::cache_action,
-            commands::build_and_export,
-            commands::build_status,
-            commands::cancel_build,
-            commands::open_imager,
             commands::list_devices,
             commands::create_write_plan,
             commands::confirm_plan,

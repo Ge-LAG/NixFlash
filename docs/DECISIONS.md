@@ -16,7 +16,7 @@ No writes to physical media, elevated desktop processes, real credentials or hos
 
 ## Organization
 
-At most three specialized logical agents work in parallel on disjoint paths. The environment does not provide actual subagents: parallelism uses grouped tool calls, followed by adversarial cross-checking and actually executed tests.
+The original feasibility pass used grouped tool calls. The desktop pass uses separate reviews of packaging and images, cache and snapshot code, and the graphical client, followed by integration tests.
 
 The repository references Method_dev 9.1.0, but its private engine is not installed locally. Public tracking files are not rewritten by hand; this document preserves decisions while waiting for the private kit to be attached.
 
@@ -25,3 +25,12 @@ The repository references Method_dev 9.1.0, but its private engine is not instal
 ## Evidence from the first pass
 
 Executed results and virtual MVP limitations are recorded in [MVP.md](MVP.md). They do not change roadmap statuses without the official tool.
+
+## Desktop integration · December 30, 2026
+
+- Prefer a locked native Nix package and desktop entry. A portable binary cannot supply Nix permissions, a target builder or a desktop session.
+- Use one local owner for a monitored build. The journal and inherited pipes avoid an exposed network listener. There is no system service to install.
+- Keep the established archive and key format. Add complete, authenticated Restic snapshots of signed native Nix caches. Store transferable images independently.
+- Keep recommendation policies separate from manual destructive actions. Require a local creation ledger, explicit review and a grace period for repository cleanup. A moved or reindexed repository retains recovery access without gaining cleanup authority.
+
+These technical choices leave the original product and hardware approval gates intact.

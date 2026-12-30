@@ -1914,7 +1914,9 @@ dependencies = [
 name = "nixflash-core"
 version = "0.1.0"
 dependencies = [
+ "fs2",
  "hex",
+ "libc",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1933,6 +1935,7 @@ dependencies = [
  "nixflash-device",
  "nixflash-installer",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tauri",
  "tauri-build",

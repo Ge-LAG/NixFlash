@@ -14,6 +14,9 @@ export interface BuildStatus {
     expected: number | null;
   };
   host: {
+    disk_free_bytes?: number | null;
+    network_rx_bps?: number | null;
+    network_tx_bps?: number | null;
     cpu_percent: number | null;
     temperature_c: number | null;
     memory_used_bytes: number | null;

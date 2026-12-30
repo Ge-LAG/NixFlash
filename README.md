@@ -1,80 +1,58 @@
 # NixFlash
 
-**Prepare your NixOS system from a declarative configuration.** NixFlash is a desktop utility and a CLI that build an image, verify its bytes, and prepare a card or installer drive.
+Build a NixOS image from a trusted Git project, verify the exported files and keep a recoverable copy. NixFlash includes a desktop application for NixOS and a command-line interface for the same account.
 
-> **December 26, 2026 • Raspberry Pi 5 preparation.** NixFlash can build a profile from a local Git clone, export the raw image, read it back, and offer it to Raspberry Pi Imager. Imager handles card selection, erasure, and physical verification. The internal writing engine remains limited to virtual files. Hardware qualification is still pending.
+**Testing status.** The desktop can hand a verified Raspberry Pi image to Raspberry Pi Imager. Imager handles device selection, erasure and card verification. NixFlash cannot confirm the write or a successful boot. Hardware qualification is pending. The built-in disk writer and PC installation demo use virtual files only.
 
-| I want to… | Prepared medium | Where will NixOS run? |
-| --- | --- | --- |
-| Keep an image for later | Raw image file and SHA-256 manifest | On the medium that receives the image |
-| Set up a Raspberry Pi 5 | microSD card with the complete system | Directly on the card |
-| Reinstall a UEFI PC | USB drive containing the installer and selected system | On another disk, selected on the PC |
+## Start on the desktop
 
-<a id="retrouver-ou-sauvegarder-une-compilation"></a>
+1. [Install NixFlash on NixOS](docs/INSTALL.md) once. Search for **NixFlash** in the KDE application launcher and open it as your regular user. You can pin the same launcher for next time.
+2. Open **History** first if you already started a build. Select **Follow build** when available. For a first look without a project, choose **Try sample data**. The sample image cannot boot.
+3. For a real build, open **Project**, choose the folder of your **system configuration** and select **Inspect project**. It needs a clean Git revision containing `flake.nix`, `flake.lock`, `nixflash.toml` and the required modules. Inspection reads local files without running Nix.
+4. Review the revision, lock and prerequisites. Only approve code you trust. Choose **Compatible profiles**, select the intended machine, then **Continue**. Check the destination and free space. On supported profiles, **Preview build** estimates the work before you select **Build and export**.
+5. Follow the build in **History**. At completion, select **Verify and open image**. Keep the image and its matching JSON manifest together. You can stop here without connecting a device.
 
-## Retrieve or back up a build
-
-On NixOS, start the desktop application from the NixFlash clone as an ordinary user.
-
-```bash
-bash scripts/desktop.sh
-```
-
-Inspect the system clone and verify its revision. After approval, open **Project caches** (Caches du projet). Under **Systems** (Systèmes), select the current profile or the JSON manifest of an older export. Verify that the system is present, then protect it. Under **Archives**, verify and restore encrypted backups. The first archive creates a private key that must be backed up separately.
-
-The [cache guide](docs/CACHES.md) explains how to measure shared dependencies, protect against garbage collection, restore on multi-user NixOS, and use equivalent commands. The same functions are available with `bash scripts/cache.sh --help` without compiling the desktop application.
+The [desktop guide](docs/DESKTOP.md) covers the controls, settings and recovery steps. The [build monitor](docs/SUIVI.md) explains progress, cancellation and the limits of each measurement.
 
 <a id="préparer-une-microsd-depuis-un-clone-local"></a>
 
-## Prepare a microSD card from a local clone
+## Prepare a Raspberry Pi 5 microSD card
 
-On NixOS, from the NixFlash clone, start by inspecting a clean project containing `flake.nix`, `flake.lock`, its modules, and `nixflash.toml`. The first run compiles the CLI. Inspection mode does not evaluate the target project.
+Use the [Raspberry Pi guide](docs/PI.md) to check the profile and ARM64 builder. If the exported image is already available, open **Images → Open export** and select the image or manifest. Check the profile and SHA-256 before handing the image to Imager. For a file outside local history, obtain the expected digest independently. Opening Imager selects no device.
 
-```bash
-bash scripts/pi.sh "$HOME/DEV/mon-pi" --profile pi5 --inspect
-```
+To speed up future builds, see [reusing system components](docs/PI.md#reconstruction). The [technical review](docs/AUDIT.md) describes the scope of earlier checks.
 
-The [Raspberry Pi guide](docs/PI.md) describes the flake contract, launching the native interface, building, and handing off to Imager with `--imager`. The [technical review](docs/AUDIT.md) distinguishes automated checks from tests that remain to be performed.
+<a id="retrouver-ou-sauvegarder-une-compilation"></a>
 
-After a change, the Pi CLI offers `--plan` to estimate the remaining work. In the local window, select “Conserver le système pour les prochaines images” (Keep the system for subsequent images) to protect the system in the Nix store. This checkbox corresponds to `--incremental` in the CLI. The [rebuild guide](docs/PI.md#reconstruction) details prerequisites, space costs and releasing the cache.
+## Decide what to keep
 
-The [dashboard](docs/SUIVI.md) shows the stage, duration, work reported by Nix, and measurements from the computer building the image. It appears in the native window and terminal. Temporary Eco mode and the completion notification are optional. No measurements are attached to the image.
+| Goal | Where to go | What it preserves |
+| --- | --- | --- |
+| Use the same image again | [Images](docs/IMAGES.md) | The exact image and manifest, with options for compression or an encrypted `.nfi` backup |
+| Reuse components locally | [Project caches → Systems](docs/CACHES.md) after project approval | A protected system and its dependencies in this computer’s Nix store |
+| Move a system cache to another installation | [Project caches → Archives](docs/CACHES.md#archives-et-clé) | A self-contained, encrypted `.nfc` archive of reusable components |
+| Keep multiple versions together | [Backups](docs/VAULT.md) | Encrypted snapshots that share repeated data, with optional source files and separate replicas |
+
+Keep your Git history and locked inputs. A component backup can help rebuild an image, but the bytes may differ. Back up the **complete private key** separately before relying on encrypted files. Test recovery before removing any original.
 
 <a id="essayer-le-mvp-sans-nix-et-sans-périphérique"></a>
 
-## Try the MVP without Nix or a device
+## Optional terminal demo
 
-Prerequisites: Rust, Node.js 22, Git, and Python 3.10+. The demonstration requires neither Nix nor QEMU nor administrator privileges.
+With the installed application, run `nixflash demo "$(mktemp -d)"`. From a source checkout with Rust and Cargo, you can also run the demo without Nix, QEMU or administrator privileges.
 
 ```bash
 out="$(mktemp -d)"
-cargo run -p nixflash-cli -- demo "$out"
+cargo run --locked -p nixflash-cli -- demo "$out"
 ```
 
-The command exports a synthetic image marked `NOT BOOTABLE` and its manifest, then performs a read-back-verified copy and a simulated installation onto `.virtual` files. It displays `simulation=true` and `reboot_observed=false`. The directory must be new: no existing destination is overwritten.
+The demo creates a synthetic `NOT BOOTABLE` image, performs a read-back-verified copy and simulates installation onto `.virtual` files. It reports `simulation=true` and `reboot_observed=false`. Always use an empty directory.
 
 <a id="contrôles"></a>
 
 ## Checks
 
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-npm ci
-npm run check
-npm test
-npm run build
-python scripts/verifier_plan.py
-python -m unittest discover -s tests -v
-git diff --check
-```
-
-The native window uses Tauri 2 with the Rust `desktop` feature. Its Linux system libraries are documented in [docs/MVP.md](docs/MVP.md#limites-et-preuves-non-acquises). The desktop engine can be tested without GTK:
-
-```bash
-cargo test -p nixflash-desktop
-```
+See [Contributing](CONTRIBUTING.md) for the Rust, frontend, Python and cross-process checks. The [installation guide](docs/INSTALL.md) also explains how to build and check the package without installing it in a profile.
 
 <a id="se-repérer"></a>
 

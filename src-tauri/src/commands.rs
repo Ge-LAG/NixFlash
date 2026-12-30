@@ -49,89 +49,6 @@ pub async fn list_profiles(
 }
 
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn build_and_export(
-    engine: State<'_, Arc<Engine>>,
-    path: String,
-    profile_id: String,
-    revision: String,
-    lock_sha256: String,
-    accepted: bool,
-    eco: Option<bool>,
-    notify: Option<bool>,
-    incremental: Option<bool>,
-) -> Result<ImageManifest, DiagnosticReport> {
-    // The local project flow never falls back to a synthetic image.
-    let job = convert(engine.reserve_build())?;
-    background(engine, move |engine| {
-        engine.build_reserved(
-            job,
-            &PathBuf::from(path),
-            &profile_id,
-            nixflash_core::Consent {
-                source_revision: revision,
-                lock_sha256,
-                accepted,
-            },
-            false,
-            crate::BuildOptions {
-                eco: eco.unwrap_or(false),
-                notify: notify.unwrap_or(false),
-                incremental: incremental.unwrap_or(false),
-            },
-        )
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn build_status(
-    engine: State<'_, Arc<Engine>>,
-) -> Result<Option<nixflash_core::monitor::BuildStatus>, DiagnosticReport> {
-    background(engine, |engine| Ok(engine.build_status())).await
-}
-
-#[tauri::command]
-pub fn cancel_build(engine: State<'_, Arc<Engine>>) -> Result<(), DiagnosticReport> {
-    engine
-        .cancel_build()
-        .then_some(())
-        .ok_or_else(|| EngineError::Input.diagnostic())
-}
-
-#[tauri::command]
-pub async fn open_imager(
-    engine: State<'_, Arc<Engine>>,
-    manifest_sha256: String,
-) -> Result<(), DiagnosticReport> {
-    background(engine, move |engine| {
-        let catalog = engine.imager_catalog(&manifest_sha256)?;
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let executable = std::env::split_paths(&path)
-            .filter(|dir| dir.is_absolute())
-            .filter_map(|dir| dir.join("rpi-imager").canonicalize().ok())
-            .find(|bin| {
-                bin.is_file() && (bin.starts_with("/nix/store") || bin.starts_with("/usr/bin"))
-            })
-            .ok_or(EngineError::ImagerUnavailable)?;
-        // GUI only. Imager ignores raw image paths as positional arguments.
-        // Never pass a drive, image, CLI switch or privilege escalation request.
-        let mut child = std::process::Command::new(executable)
-            .arg("--repo")
-            .arg(catalog)
-            .current_dir("/")
-            .stdin(std::process::Stdio::null())
-            .spawn()
-            .map_err(|_| EngineError::ImagerUnavailable)?;
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
-        Ok(())
-    })
-    .await
-}
-
-#[tauri::command]
 pub fn list_devices(engine: State<'_, Arc<Engine>>) -> Result<DeviceInventory, DiagnosticReport> {
     convert(engine.list_devices())
 }
@@ -222,4 +139,19 @@ pub async fn cache_action(
     request: crate::cache::CacheRequest,
 ) -> Result<String, DiagnosticReport> {
     background(engine, move |engine| engine.manage_cache(request)).await
+}
+
+#[tauri::command]
+pub async fn desktop_action(
+    app: tauri::AppHandle,
+    action: String,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if action == "quit" {
+        app.exit(0);
+        return Ok(serde_json::Value::Null);
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::session::dispatch(&action, args))
+        .await
+        .map_err(|_| "unavailable".to_owned())?
 }

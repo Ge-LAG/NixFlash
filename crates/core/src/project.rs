@@ -37,7 +37,7 @@ fn regular_file(path: &Path) -> Result<bool, CoreError> {
     }
 }
 
-fn git_command(root: &Path) -> Command {
+pub(crate) fn git_command(root: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .arg("--no-replace-objects")
@@ -60,7 +60,7 @@ fn git_command(root: &Path) -> Command {
     command
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, CoreError> {
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, CoreError> {
     const LIMIT: u64 = 8 * 1024 * 1024;
     let mut child = git_command(root)
         .args(args)
@@ -113,7 +113,7 @@ fn clean_worktree(root: &Path) -> Result<bool, CoreError> {
     .is_empty())
 }
 
-fn valid_revision(revision: &str) -> bool {
+pub(crate) fn valid_revision(revision: &str) -> bool {
     matches!(revision.len(), 40 | 64) && revision.chars().all(|c| c.is_ascii_hexdigit())
 }
 
@@ -289,22 +289,22 @@ pub(crate) fn freeze_project(
     verify_unchanged(snapshot)
 }
 
-fn extract_blob(source: &Path, target: &Path, entry: &str) -> Result<(), CoreError> {
-    let invalid = || {
-        CoreError::InvalidProject(
-            "entrée Git refusée (lien, sous-module ou chemin invalide)".into(),
-        )
-    };
-    let (header, name) = entry.split_once('\t').ok_or_else(invalid)?;
+fn invalid_blob() -> CoreError {
+    let reason = "entrée Git refusée (lien, sous-module ou chemin invalide)";
+    CoreError::InvalidProject(reason.into())
+}
+
+fn blob_parts(entry: &str) -> Result<(&str, &str, &Path), CoreError> {
+    let (header, name) = entry.split_once('\t').ok_or_else(invalid_blob)?;
     let mut fields = header.split(' ');
-    let mode = fields.next().ok_or_else(invalid)?;
+    let mode = fields.next().ok_or_else(invalid_blob)?;
     if !matches!(mode, "100644" | "100755") || fields.next() != Some("blob") {
-        return Err(invalid());
+        return Err(invalid_blob());
     }
     let oid = fields
         .next()
         .filter(|oid| valid_revision(oid))
-        .ok_or_else(invalid)?;
+        .ok_or_else(invalid_blob)?;
     let path = Path::new(name);
     if name.is_empty()
         || name == ".gitmodules"
@@ -313,10 +313,37 @@ fn extract_blob(source: &Path, target: &Path, entry: &str) -> Result<(), CoreErr
             .components()
             .any(|c| !matches!(c, Component::Normal(part) if !part.eq_ignore_ascii_case(".git")))
     {
-        return Err(invalid());
+        return Err(invalid_blob());
     }
+    Ok((mode, oid, path))
+}
+
+/// Inspect the exact Git objects before touching the checkout. This does not
+/// evaluate the incoming flake or carry consent over to a different commit.
+pub(crate) fn validate_update(root: &Path, revision: &str) -> Result<(), CoreError> {
+    let tree = git(root, &["ls-tree", "-rz", "--full-tree", revision])?;
+    for entry in tree.split_terminator('\0') {
+        blob_parts(entry)?;
+    }
+    let blob = |name: &str| {
+        let object = format!("{revision}:{name}");
+        git(root, &["cat-file", "blob", &object])
+    };
+    let profiles = parse_profiles(&blob("nixflash.toml")?)?;
+    let lock = blob("flake.lock")?;
+    if profiles.is_empty()
+        || blob("flake.nix")?.trim().is_empty()
+        || !serde_json::from_str::<serde_json::Value>(&lock).is_ok_and(|v| v.is_object())
+    {
+        return Err(CoreError::InvalidProject("cible Git incomplète".into()));
+    }
+    Ok(())
+}
+
+fn extract_blob(source: &Path, target: &Path, entry: &str) -> Result<(), CoreError> {
+    let (mode, oid, path) = blob_parts(entry)?;
     let file = target.join(path);
-    fs::create_dir_all(file.parent().ok_or_else(invalid)?)?;
+    fs::create_dir_all(file.parent().ok_or_else(invalid_blob)?)?;
     let output = fs::OpenOptions::new()
         .create_new(true)
         .write(true)

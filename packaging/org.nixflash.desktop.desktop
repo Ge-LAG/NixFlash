@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=NixFlash
+GenericName=NixOS image builder
+GenericName[fr]=Créateur d’images NixOS
+Comment=Build, verify and archive NixOS images
+Comment[fr]=Construire, vérifier et archiver des images NixOS
+Exec=nixflash
+TryExec=nixflash
+Icon=org.nixflash.desktop
+StartupWMClass=NixFlash
+StartupNotify=true
+Terminal=false
+Categories=System;Filesystem;
+Keywords=NixOS;Raspberry Pi;microSD;image;cache;
+Keywords[fr]=NixOS;Raspberry Pi;microSD;image;cache;

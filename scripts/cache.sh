@@ -10,7 +10,7 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$root"
 if command -v python3 >/dev/null && python3 -IB -c 'import tomllib' 2>/dev/null; then
     case "${1:-}" in
-        archive|verify|restore|unpack)
+        archive|verify|restore|restore_admin|unpack|check_key|restore_key)
             if command -v age >/dev/null && command -v age-keygen >/dev/null; then
                 exec python3 -IB scripts/cache.py "$@"
             fi ;;
@@ -19,6 +19,6 @@ if command -v python3 >/dev/null && python3 -IB -c 'import tomllib' 2>/dev/null;
 fi
 tools=(nixpkgs#python3)
 case "${1:-}" in
-    archive|verify|restore|unpack) tools+=(nixpkgs#age) ;;
+    archive|verify|restore|restore_admin|unpack|check_key|restore_key) tools+=(nixpkgs#age) ;;
 esac
 exec nix --extra-experimental-features 'nix-command flakes' shell "${tools[@]}" -c python3 -IB scripts/cache.py "$@"
