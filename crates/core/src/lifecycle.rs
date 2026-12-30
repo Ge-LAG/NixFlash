@@ -3,7 +3,7 @@
 use crate::jobs::system_tool;
 use serde_json::Value;
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process::{Command, Stdio};
 
 const MODULES: &[(&str, &str)] = &[
@@ -11,14 +11,21 @@ const MODULES: &[(&str, &str)] = &[
     ("images.py", include_str!("../../../scripts/images.py")),
     ("vault.py", include_str!("../../../scripts/vault.py")),
     ("storage.py", include_str!("../../../scripts/storage.py")),
-    ("lifecycle.py", include_str!("../../../scripts/lifecycle.py")),
+    (
+        "lifecycle.py",
+        include_str!("../../../scripts/lifecycle.py"),
+    ),
 ];
 
 fn execute(request: &[u8]) -> Option<(bool, Value)> {
+    let base = std::fs::symlink_metadata("/tmp").ok()?;
+    if !base.is_dir() || base.uid() != 0 || base.mode() & 0o1000 == 0 {
+        return None;
+    }
     let dir = tempfile::Builder::new()
         .prefix("nixflash-tools-")
         .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()
+        .tempdir_in("/tmp")
         .ok()?;
     for (name, source) in MODULES {
         std::fs::File::create_new(dir.path().join(name))

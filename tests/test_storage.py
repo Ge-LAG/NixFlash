@@ -128,6 +128,17 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(set(self.repo.records), {first, last})
         self.assertEqual(len([c for c in self.repo.commands if c[0] == "forget"]), 1)
 
+    def test_power_loss_between_forget_and_receipt(self):
+        middle = self.ids[1]
+        survivors = dict(self.state["expected"])
+        del survivors[middle]
+        self.state["transaction"] = dict(target=middle, remaining=survivors)
+        storage.commit(self.repo, self.state, "forget_intent", middle)
+        del self.repo.records[middle]
+        self.assertIsNone(self.call("resume", confirm=middle)["pending"])
+        self.assertEqual(len(self.repo.records), 2)
+        self.assertFalse(any(c[0] == "forget" for c in self.repo.commands))
+
     def test_directory_readback_never_implies_cloud_confirmation(self):
         key = self.copy.id
         self.state["replicas"][key] = dict(path=str(self.second), state="pending", copies=[],

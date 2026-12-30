@@ -406,14 +406,22 @@ def advise(rows, policy):
     for kind in KINDS:
         rule = policy[kind]
         mode, count = rule["mode"], rule["count"]
-        if mode == "all" or kind == "snapshot":
+        if mode == "all":
             continue
-        kept = {}
+        kept, seen = {}, set()
+        protected = {r["snapshot"]["id"] for r in rows if r.get("snapshot")
+                     and (r["hardware"] or r["favorite"] or r["fallback"])}
         for row in sorted(rows, key=lambda r: (r["date"], r["id"]), reverse=True):
             available = {"raw": row["present"], "compressed": row["compressed_present"],
-                         "cache": row["protection"]["central"], "archive": bool(row["archives"])}
+                         "cache": row["protection"]["central"], "archive": bool(row["archives"]),
+                         "snapshot": bool(row.get("snapshot"))}
             if not available[kind]:
                 continue
+            if kind == "snapshot":
+                token = row["snapshot"]["id"]
+                if token in seen or token in protected:
+                    continue
+                seen.add(token)
             date = datetime.fromtimestamp(row["date"], timezone.utc)
             period = {"weekly": "%G-W%V", "monthly": "%Y-%m", "yearly": "%Y"}.get(mode)
             key = row["profile"], date.strftime(period) if period else ""
@@ -538,9 +546,36 @@ def view(cat, row, records, archives):
                          archives=[a[0] for a in archives if any(r["id"] == a[2] for r in matching)])
 
 
+def observed_snapshots():
+    """Prior verified evidence only. Never infer current presence or exact image recovery."""
+    folder = Path.home() / ".local/share/nixflash/storage-v1"
+    if not folder.is_dir() or folder.resolve() != folder:
+        return {}
+    evidence = {}
+    for state in folder.glob("*.json"):
+        if not re.fullmatch(cache.HEX, state.stem):
+            continue
+        try:
+            ledger = read_json(state, {})
+            if ledger.get("repository") != state.stem or ledger.get("transaction"):
+                continue
+            for key, entry in ledger.get("observed", {}).items():
+                if not re.fullmatch(cache.HEX, key) or type(entry["checked"]) is not int:
+                    continue
+                match = (entry["profile"], entry["revision"], entry["lock"])
+                if entry["checked"] > evidence.get(match, {}).get("verified_at", -1):
+                    evidence[match] = dict(id=key, verified_at=entry["checked"])
+        except (OSError, KeyError, TypeError, AttributeError, ValueError, cache.Refused):
+            continue
+    return evidence
+
+
 def inventory(cat, data, global_policy):
     records, archives, metrics = cache_state(cat)
     images = [view(cat, row, records, archives) for row in data["rows"]]
+    snapshots = observed_snapshots()
+    for image in images:
+        image["snapshot"] = snapshots.get((image["profile"], image["revision"], image["lock_sha256"]))
     images.sort(key=lambda i: i["date"], reverse=True)
     policy = data.get("policy", global_policy)
     free = shutil.disk_usage(cat.base).free

@@ -52,6 +52,7 @@ function Destinations({ language, repository, busy, command, run }: Props) {
   const exact = (bytes: number) => size(bytes, language) + ' (' + bytes.toLocaleString(language) + ' B)';
   const phases: Record<string, string> = {
     pending: l('Transfert en attente', 'Transfer pending'),
+    review: l('Vérification antérieure, contrôler le support actuel', 'Previously verified, check the current device'),
     copied: l('Copie terminée, à contrôler', 'Copied, verification pending'),
     verified_local: l('Copie relue dans ce dossier', 'Copy read back in this folder'),
     conflict: l('Conflit de synchronisation', 'Sync conflict'),
@@ -122,7 +123,7 @@ function Destinations({ language, repository, busy, command, run }: Props) {
           'Pruning is blocked. Only the creator of a local authoritative repository can clean it up.')}</p> : <>
           <p>{l('Le contrôle relit toutes les données et peut être long. Le délai de grâce conserve les instantanés restaurables. Aucune suppression ne se déclenche à son expiration.',
             'Checks read all data and may take time. Snapshots remain restorable during the grace period. Expiry never triggers deletion.')}</p>
-          {data.pending ? <p role="alert">{l('Nettoyage interrompu. Contrôlez les références avant de continuer.', 'Interrupted cleanup. Recheck references before continuing.')}</p> :
+          {data.pending ? <p role="alert">{l('Nettoyage interrompu. La reprise vérifie les versions conservées et peut terminer la purge des objets de la version retirée.', 'Interrupted cleanup. Resume checks every retained version and may finish pruning objects of the removed snapshot.')}</p> :
           <div className="build-row">
             <label className="field">{l('Identifiant de l’instantané', 'Snapshot ID')}
               <select value={selected} onChange={event => {

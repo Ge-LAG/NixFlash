@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import selectors
 import shutil
 import stat
 import subprocess as sp
@@ -50,10 +51,14 @@ def local_folder(value):
 def repository_path(value, create=False):
     path = Path(value)
     need(path.is_absolute() and path.parent != path and ".." not in path.parts, "vault_input")
-    for excluded in (Path.home() / ".config/nixflash", Path.home() / ".local/share/nixflash/jobs-v1",
-                     Path.home() / ".local/share/nixflash/cache-v1", Path.home() / ".local/share/nixflash/vault-work-v1",
-                     Path("/nix/store"), Path("/dev"),
-                     Path("/proc"), Path("/sys")):
+    state = Path.home() / ".local/share/nixflash"
+    local = state / "vaults-v1"
+    if path.is_relative_to(state):
+        need(path.is_relative_to(local) and path != local, "vault_input")
+    else:
+        need(not state.is_relative_to(path), "vault_input")
+    for excluded in (Path.home() / ".config/nixflash", Path.home() / ".cache/nixflash",
+                     Path("/nix/store"), Path("/dev"), Path("/proc"), Path("/sys")):
         need(not path.is_relative_to(excluded) and not excluded.is_relative_to(path), "vault_input")
     if create:
         local_folder(path.parent)
@@ -64,6 +69,26 @@ def repository_path(value, create=False):
     if create:
         need(not any(path.iterdir()), "vault_input")
     return path
+
+
+def project_identity(repo, revision):
+    """A portable grouping key, never a substitute for approving a specific revision."""
+    need(re.fullmatch(cache.REV, revision), "vault_source")
+    marker = ".nixflash-project-id"
+    entry = cache.git(repo, "ls-tree", "-z", revision, "--", marker)
+    if entry:
+        need(re.fullmatch(rb"100644 blob [a-f0-9]{40,64}\t\.nixflash-project-id\x00", entry), "vault_source")
+        ref = revision + ":" + marker
+        need(int(cache.git(repo, "cat-file", "-s", ref)) <= 65, "vault_source")
+        value = cache.git(repo, "cat-file", "blob", ref).decode().removesuffix("\n")
+        need(token(value), "vault_source")
+        scheme, basis = "declared-v1", value
+    else:
+        need(cache.git(repo, "rev-parse", "--is-shallow-repository").strip() == b"false", "vault_source")
+        roots = sorted(cache.git(repo, "rev-list", "--max-parents=0", revision, "--").decode().splitlines())
+        need(roots and all(re.fullmatch(cache.REV, root) for root in roots), "vault_source")
+        scheme, basis = "git-roots-v1", roots
+    return scheme, cache.digest(cache.encode(["nixflash-project", scheme, basis]))
 
 
 def repository_bytes(folder):
@@ -101,6 +126,29 @@ def credentials(key):
         yield fd
 
 
+def bounded(cmd, cwd, fds, limit, timeout):
+    """Stop a hostile metadata stream before accumulating more than the declared limit."""
+    deadline = time.monotonic() + timeout
+    output = bytearray()
+    with sp.Popen(cmd, cwd=cwd, pass_fds=fds, env=cache.environment(), stdin=sp.DEVNULL,
+                  stdout=sp.PIPE, stderr=sp.DEVNULL) as child, selectors.DefaultSelector() as selector:
+        try:
+            selector.register(child.stdout, selectors.EVENT_READ)
+            while True:
+                left = deadline - time.monotonic()
+                need(left > 0 and selector.select(left))
+                chunk = os.read(child.stdout.fileno(), min(65536, limit + 1 - len(output)))
+                if not chunk:
+                    break
+                need(len(output) + len(chunk) <= limit)
+                output.extend(chunk)
+            need(child.wait(timeout=max(0, deadline - time.monotonic())) == 0)
+        finally:
+            if child.poll() is None:
+                child.kill()
+    return bytes(output)
+
+
 def restic(folder, key, args, cwd="/", timeout=86400, source=None):
     try:
         exe = cache.tool("restic")
@@ -114,6 +162,8 @@ def restic(folder, key, args, cwd="/", timeout=86400, source=None):
             other = stack.enter_context(credentials(source.key))
             passed.append(other)
             cmd.extend(["--from-repo", str(source.path), "--from-password-file", f"/proc/self/fd/{other}"])
+        if args[0] in ("dump", "ls"):
+            return bounded(cmd, cwd, passed, MAX_META if args[0] == "dump" else 2 * MAX_META, timeout)
         result = sp.run(cmd, cwd=cwd, pass_fds=passed, env=cache.environment(), timeout=timeout,
                         stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.PIPE)
     if result.returncode:
@@ -179,7 +229,11 @@ def nar_objects(folder, meta):
 
 def safe_source(name):
     parts = Path(name).parts
+    denied = {".npmrc", ".pypirc", ".git-credentials", "credentials", "credentials.json",
+              "service-account.json", "kubeconfig", ".docker", ".kube", ".password-store"}
     return (bool(parts) and str(Path(name)) == name and not Path(name).is_absolute()
+            and all(part.lower() not in denied and not part.lower().startswith(".env.") for part in parts)
+            and not name.lower().endswith((".kdbx", ".nmconnection", ".ppk", ".ovpn", ".jks"))
             and all(part.lower() not in ("..", ".git", ".gitmodules", ".env", ".netrc", ".ssh",
                                          "id_rsa", "id_ed25519", ".aws", ".gnupg") for part in parts)
             and not name.lower().endswith((".key", ".agekey", ".pem", ".pfx", ".p12"))
@@ -208,6 +262,7 @@ def validate(meta):
     need(meta["format"] == 1, "vault_version")
     entry = cache.validate(meta["entry"])
     need(token(meta["project"]) and size(meta["created"]) and token(meta["nonce"]))
+    need(meta.get("project_scheme", "path-v1") in ("path-v1", "declared-v1", "git-roots-v1"), "vault_version")
     need(re.fullmatch(SIGNER, meta["signing_key"]))
     objects, files = meta["objects"], meta["files"]
     need(isinstance(objects, dict) and isinstance(files, dict) and "nix-cache-info" in files)
@@ -248,6 +303,31 @@ def verify_nix(folder, meta, installed=False):
               error="vault_corrupt")
 
 
+def preflight(raw, meta):
+    """Only materialize declared regular files and their exact parent directories."""
+    expected = {"/manifest.json": len(cache.encode(meta))}
+    for prefix, rows in (("/cache/", meta["files"]), ("/sources/", meta["sources"] or {})):
+        expected.update({prefix + name: row[0] for name, row in rows.items()})
+    dirs = {str(parent) for path in expected for parent in Path(path).parents}
+    seen, visited = {}, set()
+    for line in raw.splitlines():
+        row = json.loads(line)
+        kind = row.get("message_type", row.get("struct_type"))
+        if kind == "snapshot":
+            continue
+        need(kind == "node")
+        name = row["path"]
+        need(isinstance(name, str) and name.startswith("/") and name not in visited)
+        visited.add(name)
+        if row["type"] == "dir":
+            need(name in dirs)
+        else:
+            need(row["type"] == "file" and name in expected and row.get("links", 1) == 1
+                 and not row.get("linktarget") and row.get("size", 0) == expected[name])
+            seen[name] = expected[name]
+    need(seen == expected)
+
+
 def crosscheck(directory, meta):
     folder = directory / "cache"
     need(file_map(folder) == meta["files"])
@@ -258,17 +338,25 @@ def crosscheck(directory, meta):
 
 
 def tally(items):
-    counts, objects = Counter(), {}
+    counts, objects, hashes, encoded = Counter(), {}, {}, {}
+    cumulative = 0
     for meta in items:
         for path, obj in meta["objects"].items():
             identity = (obj["hash"], obj["bytes"])
             need(objects.setdefault(path, identity) == identity)
+            need(hashes.setdefault(obj["hash"], obj["bytes"]) == obj["bytes"])
+            if "file_hash" in obj:
+                need(encoded.setdefault(obj["file_hash"], obj["compressed"]) == obj["compressed"])
+                cumulative += obj["compressed"]
             counts[path] += 1
     logical = sum(counts[p] * n for p, (_, n) in objects.items())
     unique = sum(n for _, n in objects.values())
     shared = sum(n for p, (_, n) in objects.items() if counts[p] > 1)
     return dict(logical_bytes=logical, unique_paths=len(objects), unique_bytes=unique,
-                shared_bytes=shared, saved_bytes=logical - unique), counts
+                shared_paths=sum(n > 1 for n in counts.values()), shared_bytes=shared,
+                unique_objects=len(hashes), unique_object_bytes=sum(hashes.values()),
+                unique_compressed_bytes=sum(encoded.values()), compressed_saved_bytes=cumulative - sum(encoded.values()),
+                saved_bytes=logical - unique), counts
 
 
 class Vault:
@@ -332,7 +420,9 @@ class Vault:
             identifier = row["id"]
             meta = self.manifest(identifier)
             need(meta["nonce"] in tags)
-            self.added[identifier] = (row.get("summary") or {}).get("data_added_packed")
+            prefix = "growth-" + self.id + "-"
+            values = [tag[len(prefix):] for tag in tags if tag.startswith(prefix)]
+            self.added[identifier] = int(values[0]) if len(values) == 1 and values[0].isdigit() else None
             out[identifier] = meta
         return out
 
@@ -352,6 +442,8 @@ class Vault:
             snapshots.append(dict(id=identifier, profile=entry["profile"], revision=entry["revision"],
                                   lock_sha256=entry["lock_sha256"], created=meta["created"], project=meta["project"],
                                   paths=len(meta["objects"]), bytes=total, exclusive_bytes=exclusive,
+                                  shared_paths=sum(count[p] > 1 for p in meta["objects"]),
+                                  compressed_bytes=sum(v["compressed"] for v in meta["objects"].values()),
                                   shared_bytes=total - exclusive, added_bytes=added if size(added) else None,
                                   source_bytes=None if meta["sources"] is None else
                                   sum(f[0] for f in meta["sources"].values())))
@@ -365,6 +457,7 @@ class Vault:
         need(not scratch.is_relative_to(self.path) and not self.path.is_relative_to(scratch), "vault_input")
         required = sum(pair[0] for pair in expected["files"].values())
         required += sum(pair[0] for pair in (expected["sources"] or {}).values())
+        preflight(self.run("ls", "--json", identifier), expected)
         cache.capacity(scratch, required + MAX_META)
         with tempfile.TemporaryDirectory(dir=scratch) as temporary:
             directory = Path(temporary)
@@ -411,7 +504,8 @@ class Vault:
                 cache.snapshot(repo, entry["revision"], entry["lock_sha256"], directory / "sources")
                 files = sources(directory / "sources")
                 inputs.append("sources")
-            meta = validate(dict(format=1, nonce=nonce, project=catalog.directory.name,
+            scheme, project = project_identity(repo, entry["revision"])
+            meta = validate(dict(format=1, nonce=nonce, project=project, project_scheme=scheme,
                                  entry=entry, created=int(time.time()), files=data["files"], sources=files,
                                  signing_key=data["signing_key"], objects=nar_objects(directory / "cache", data)))
             verify_nix(directory / "cache", meta)
@@ -419,13 +513,22 @@ class Vault:
             cache.publish(directory / "manifest.json", cache.encode(meta))
             need(cache.revision(repo, "") == (req["revision"], req["lock_sha256"]), "vault_source")
             # Only these inputs. Never back up the working directory or a private signing key.
+            # Nix creates empty auxiliary directories in a file:// cache. Exclude them
+            # from the snapshot so extraction accepts only declared regular files.
+            for child in sorted((directory / "cache").rglob("*"), reverse=True):
+                need(not child.is_symlink())
+                if child.is_dir() and not any(child.iterdir()):
+                    child.rmdir()
+            previous = repository_bytes(self.path)
             self.run("backup", "--host", "nixflash", "--force", "--tag", PENDING, "--tag", nonce,
                      *inputs, cwd=directory)
+            growth = repository_bytes(self.path) - previous
         candidates = [s["id"] for s in self.snapshots() if nonce in (s.get("tags") or []) and PENDING in s["tags"]]
         need(len(candidates) == 1)
         candidate = candidates[0]
         need(self.verify(candidate) == meta)
-        self.run("tag", "--remove", PENDING, "--add", READY, candidate)
+        extra = ["--add", f"growth-{self.id}-{growth}"] if size(growth) else []
+        self.run("tag", "--remove", PENDING, "--add", READY, *extra, candidate)
         ids = [row["id"] for row in self.snapshots() if nonce in (row.get("tags") or []) and READY in row["tags"]]
         need(len(ids) == 1 and self.manifest(ids[0]) == meta)
         return ids[0]
@@ -454,6 +557,9 @@ class Vault:
                 if req.get("project"):
                     need(cache.revision(catalog.repo, meta["entry"]["revision"])[1] == meta["entry"]["lock_sha256"],
                          "vault_source")
+                    if meta.get("project_scheme", "path-v1") != "path-v1":
+                        need(project_identity(catalog.repo, meta["entry"]["revision"]) ==
+                             (meta["project_scheme"], meta["project"]), "vault_source")
                 else:
                     catalog = cache.Catalog(catalog.repo, project_id=meta["project"])
                 data = legacy(meta)

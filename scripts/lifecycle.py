@@ -25,6 +25,9 @@ def main():
             result = action(request)
         print(json.dumps(result, ensure_ascii=True, allow_nan=False))
         return 0
+    except cache.SignatureRefused:
+        print(json.dumps({"error": "vault_signature"}))
+        return 1
     except Exception as exc:
         # Never pass free-form diagnostics, paths, command arguments or subprocess
         # output to either client. UI translates this narrow set of codes.

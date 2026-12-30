@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type Language, translate } from './i18n';
+import type { Language } from './i18n';
 import { local } from './Workbench';
 import {
   absolute, BackupGuide, Confirmation, type LifecycleProps, PathSelector,

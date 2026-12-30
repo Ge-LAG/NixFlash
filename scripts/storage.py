@@ -103,12 +103,35 @@ def checked(repo, expected=None):
     return records
 
 
+def evidence(state, records):
+    now = int(time.time())
+    state["observed"] = {
+        key: dict(profile=value["entry"]["profile"], revision=value["entry"]["revision"],
+                  lock=value["entry"]["lock_sha256"], checked=now)
+        for key, value in records.items()
+    }
+
+
 def vault_request(req):
     # Only the initial creator can opt a local, single-writer repository in.
     # A missing state file after reinstall cannot grant destructive privileges.
     action = req["action"]
     if action not in ("init", "save", "import"):
-        return vault.handle(req)
+        result = vault.handle(req)
+        if action == "reindex":
+            root = canonical(req["repository"])
+            repo = vault.Vault(root)
+            state = read_state(repo, root)
+            marked = inventory(repo)
+            # Reading an external repository can rebuild evidence. It can
+            # never grant local write authority or erase a missing reference.
+            if state["authority"]:
+                require(state["expected"].items() <= index(marked).items())
+                require(not state["transaction"], "storage_pending")
+                state["expected"] = index(marked)
+            evidence(state, marked)
+            commit(repo, state, "reindexed")
+        return result
     if action != "init":
         root = canonical(req["repository"])
         repo = vault.Vault(root)
@@ -125,7 +148,12 @@ def vault_request(req):
         require(not state_file(repo).exists() and not inventory(repo))
         state["authority"] = req.get("local_authority") is True
     else:
-        after = index(inventory(repo))
+        marked = inventory(repo)
+        after = index(marked)
+        for key in after.keys() - before.keys():
+            new = {}
+            evidence(new, {key: marked[key]})
+            state.setdefault("observed", {}).update(new["observed"])
         require(before.items() <= after.items())
         state["expected"] = after
         for destination in state["replicas"].values():
@@ -174,7 +202,11 @@ def complete(repo, state):
         state["transaction"] = None
         commit(repo, state, "forget_not_committed", target)
         return
-    require(tx.get('forgotten') is True and current == surviving)
+    # A power loss can separate successful forget from writing the receipt.
+    # This recovery branch also requires a fresh explicit confirmation, exact
+    # local ownership, an intact pre-removal inventory and all surviving data.
+    before = dict(state["expected"])
+    require(before.pop(target, None) and before == surviving and current == surviving)
     checked(repo, surviving)
     # Restic traces all trees and blobs and locks its own repository. NixFlash
     # never removes packs or infers pack membership from logical NAR counts.
@@ -183,6 +215,7 @@ def complete(repo, state):
     repo.run("prune", "--max-unused", "0")
     checked(repo, surviving)
     state["expected"] = surviving
+    state.get("observed", {}).pop(target, None)
     state["transaction"] = None
     state["queue"].pop(target, None)
     commit(repo, state, "purged", target)
@@ -287,9 +320,12 @@ def handle(req):
     links = []
     for key, entry in state["replicas"].items():
         status = entry["state"] if Path(entry["path"]).is_dir() else "unavailable"
+        if status == "verified_local" and action not in ("copy", "verify"):
+            status = "review"
         links.append(dict(id=key, path=entry["path"], state=status, verified_at=entry["verified_at"],
                           verified_remote=False))
     pending = state["transaction"]
     return dict(repository_id=repo.id, authority=local, replicas=links, queue=state["queue"],
                 pending=pending["target"] if pending else None, plan=preview,
-                journal=state["journal"][-20:], snapshots=sorted(state["expected"]))
+                journal=state["journal"][-20:],
+                snapshots=sorted(state["expected"] if local else repo.inventory()))
