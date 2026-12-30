@@ -60,4 +60,6 @@ Install NixFlash, mount an intact backup, open the vault and select a separately
 | Snapshots and copies | Vault and external copies | `lifecycle vault` and `lifecycle storage` use the same validated action payloads |
 | Experimental media and installer | Virtual workflow | `devices`, `plan-virtual`, `flash-virtual`, `plan-install`, `install-virtual`, `demo`. No real disk authorization |
 
+Run `nixflash doctor` to see the same prerequisite checks as the desktop. Add `--output /absolute/path` to inspect the intended export directory without creating any files. Required tools or permissions marked as blocked need attention. An unknown ARM builder requires confirmation on the host. A successful check alone cannot guarantee that a build or export will succeed.
+
 Run `nixflash --help` for flags. Detailed JSON contracts are in the three lifecycle guides. Operations such as external checks and backups are serialized with builds. They have their own activity records, repository evidence and receipts. Refresh the activity panel or run `printf '{}\n' | nixflash lifecycle activity list`. Only monitored builds support live cross-client attachment and cancellation. Keep the application open until an interactive backup or verification finishes.

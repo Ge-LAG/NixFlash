@@ -35,6 +35,11 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Check desktop requirements and the selected output directory, without writing.
+    Doctor {
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Manage images, encrypted snapshots or replicas. Supply JSON options on stdin.
     Lifecycle {
         #[arg(value_parser = ["images", "vault", "storage", "activity"])]
@@ -501,6 +506,7 @@ fn demo(output: &Path) -> Result<DemoOutput> {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
+        Commands::Doctor { output } => print_json(&nixflash_core::doctor::checks(output.as_deref())),
         Commands::Lifecycle { area, action } => {
             use std::io::Read;
             let mut input = Vec::new();

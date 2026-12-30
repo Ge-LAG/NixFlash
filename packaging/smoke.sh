@@ -19,6 +19,17 @@ cd "$HOME"
 # unprivileged, offline session, before the GUI creates any local history.
 printf '{}\n' | nixflash lifecycle images projects | grep -q '"projects"'
 printf '{}\n' | nixflash lifecycle activity list | grep -q '"operations"'
+nixflash doctor --output "$HOME" > "$HOME/checks.json"
+cat "$HOME/checks.json"
+python3 -IB - "$HOME/checks.json" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as source:
+    results = {row["id"]: row["level"] for row in json.load(source)}
+for key in ("nix", "git", "age", "zstd", "restic", "python", "disk", "permissions"):
+    if results.get(key) != "ok":
+        raise SystemExit("Required capability missing from the installed package: " + key)
+PY
 entry="$out/share/applications/org.nixflash.desktop.desktop"
 desktop-file-validate "$entry"
 for size in 16 24 32 48 64 96 128 256 512; do
@@ -38,7 +49,9 @@ for attempt in {1..20}; do
     sleep 1
 done
 (( colors > 128 ))
-cp --no-clobber "$HOME/frame.png" "$capture"
+# Wait for the system theme, first diagnostic and entrance transition.
+sleep 3
+import -window "$window" "$capture"
 # Capture a second layout without interacting with a real desktop.
 timeout 15 xdotool windowsize --sync "$window" 930 560
 sleep 1

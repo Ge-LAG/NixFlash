@@ -66,7 +66,7 @@ nix hash path "$(readlink -f "$sample/app")"
 
 Record the source revision, host architecture, store path and output hash with test results. A lock file alone does not demonstrate bit-for-bit reproducibility. Compare results from independent clean builds before making that claim.
 
-The package install check runs the synthetic, virtual-only demo without the checkout on the runtime path. The CI package job builds on an ephemeral x86-64 runner and attempts a non-root X11 launch from the installed desktop entry in an isolated network namespace. The full and compact empty-session screenshots are retained for seven days as workflow artifacts. Small previews of the disposable session are also available in the CI log. The smoke check runs the installed image and activity commands with no checkout or network. A mapped, non-blank window does not establish keyboard usability or correct KDE pinning. Test the following separately in each supported Plasma session.
+The package install check runs the synthetic, virtual-only demo without the checkout on the runtime path. The CI package job builds on an ephemeral x86-64 runner and attempts a non-root X11 launch from the installed desktop entry in an isolated network namespace. The full and compact empty-session screenshots are retained for seven days as workflow artifacts. Small previews of the disposable session are also available in the CI log. The smoke check checks the required capabilities with `nixflash doctor` and runs the installed image and activity commands with no checkout or network. A mapped, non-blank window does not establish keyboard usability or correct KDE pinning. Test the following separately in each supported Plasma session.
 
 | Check | Expected observation |
 | --- | --- |

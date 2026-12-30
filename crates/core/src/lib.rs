@@ -1,6 +1,7 @@
 pub mod activity;
 mod builder;
 mod diagnostic;
+pub mod doctor;
 mod error;
 mod export;
 mod host;

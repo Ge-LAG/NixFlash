@@ -16,8 +16,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
 
-mod diagnostics;
-
 type Result<T> = std::result::Result<T, String>;
 
 fn invalid() -> String {
@@ -352,7 +350,10 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
                 .map_err(problem)?;
             Ok(Value::Null)
         }
-        "diagnostics" => Ok(diagnostics::checks(&args)),
+        "diagnostics" => {
+            let path = args["path"].as_str().filter(|s| !s.is_empty());
+            Ok(nixflash_core::doctor::checks(path.map(Path::new)))
+        }
         "git_preview" | "git_apply" => {
             let path = Path::new(field(&args, "path")?);
             let accepted = consent(&args)?;

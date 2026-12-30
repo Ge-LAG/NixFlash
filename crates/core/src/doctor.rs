@@ -1,13 +1,19 @@
 //! Capability hints only. Never dump a remote builder URI, path, key or
 //! service configuration into the UI, the journal or a shareable report.
-use super::{json, system_tool, tool, Value};
+use crate::jobs::{free_space, system_tool};
+use serde_json::{json, Value};
+use std::ffi::CString;
 use std::fs;
-use std::process::Stdio;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn short(name: &str, args: &[&str]) -> Option<String> {
-    let mut child = tool(name)
-        .ok()?
+    let mut child = Command::new(system_tool(name)?)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
         .args(args)
         .stdout(Stdio::piped())
         .spawn()
@@ -52,15 +58,28 @@ fn enabled_arm_handler() -> bool {
     })
 }
 
-pub fn checks(args: &Value) -> Value {
+fn writable_directory(path: &Path) -> bool {
+    if !path.is_absolute() || !path.is_dir() || !path.canonicalize().is_ok_and(|p| p == path) {
+        return false;
+    }
+    let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: name is a live NUL-terminated string. access reads only its
+    // argument and checks this unprivileged process's real UID and groups.
+    // Avoid invoking a multi-call "test" executable via its canonical name.
+    unsafe { libc::access(name.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
+pub fn checks(output: Option<&Path>) -> Value {
     let mut rows = Vec::new();
     let mut add = |id: &str, level: &str, value: Option<String>| {
         rows.push(json!({"id": id, "level": level, "value": value}));
     };
     for name in ["nix", "git"] {
         let version = short(name, &["--version"])
-            .map(|s| s.trim().to_owned())
-            .filter(|s| s.len() <= 128 && !s.chars().any(char::is_control));
+            .and_then(|s| s.lines().next().map(str::trim).map(str::to_owned))
+            .filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control));
         add(
             name,
             if version.is_some() { "ok" } else { "blocked" },
@@ -124,24 +143,34 @@ pub fn checks(args: &Value) -> Value {
         add(name, if available { "ok" } else { "optional" }, None);
     }
     let home = std::env::var("HOME").unwrap_or_default();
-    let output = args["path"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&home);
-    let path = std::path::Path::new(output);
-    let bytes = nixflash_core::jobs::free_space(path);
+    let path = output.unwrap_or_else(|| Path::new(&home));
+    let bytes = free_space(path);
     let level = match bytes {
         Some(0) => "blocked",
         Some(_) => "ok",
         None => "unknown",
     };
     add("disk", level, bytes.map(|b| b.to_string()));
-    let access = super::directory(path).is_ok()
-        && tool("test").is_ok_and(|mut test| {
-            test.args(["-w", output])
-                .status()
-                .is_ok_and(|s| s.success())
-        });
+    let access = writable_directory(path);
     add("permissions", if access { "ok" } else { "blocked" }, None);
     Value::Array(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn permission_check_has_no_side_effects_and_rejects_redirects() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        assert!(writable_directory(&root));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        let link = root.join("alias");
+        symlink(&root, &link).unwrap();
+        assert!(!writable_directory(&link));
+        assert!(!writable_directory(Path::new(".")));
+        assert!(!writable_directory(&root.join("missing")));
+    }
 }
