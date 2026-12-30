@@ -188,7 +188,7 @@ pub struct BuildOptions {
 }
 
 impl BuildOptions {
-    fn check_profile(&self, profile: &Profile, synthetic: bool) -> EngineResult<()> {
+    pub(crate) fn check_profile(&self, profile: &Profile, synthetic: bool) -> EngineResult<()> {
         if self.incremental {
             let id = &profile.id;
             let sd = format!("nixosConfigurations.{id}.config.system.build.sdImage");

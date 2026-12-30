@@ -19,3 +19,4 @@ pub use error::CoreError;
 pub use export::{export_image, hash_raw_file, verify_export, ExportedImage};
 pub use project::{inspect_project, list_profiles, require_ready, validate_consent, Consent};
 pub use types::*;
+pub mod update;

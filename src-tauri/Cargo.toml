@@ -22,6 +22,7 @@ nixflash-core.workspace = true
 nixflash-device.workspace = true
 nixflash-installer.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tauri = { workspace = true, optional = true }

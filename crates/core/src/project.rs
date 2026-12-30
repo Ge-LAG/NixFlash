@@ -37,7 +37,7 @@ fn regular_file(path: &Path) -> Result<bool, CoreError> {
     }
 }
 
-fn git_command(root: &Path) -> Command {
+pub(crate) fn git_command(root: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .arg("--no-replace-objects")
@@ -60,7 +60,7 @@ fn git_command(root: &Path) -> Command {
     command
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, CoreError> {
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, CoreError> {
     const LIMIT: u64 = 8 * 1024 * 1024;
     let mut child = git_command(root)
         .args(args)
@@ -113,7 +113,7 @@ fn clean_worktree(root: &Path) -> Result<bool, CoreError> {
     .is_empty())
 }
 
-fn valid_revision(revision: &str) -> bool {
+pub(crate) fn valid_revision(revision: &str) -> bool {
     matches!(revision.len(), 40 | 64) && revision.chars().all(|c| c.is_ascii_hexdigit())
 }
 

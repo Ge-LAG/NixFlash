@@ -1,0 +1,221 @@
+//! Fetch only a same-name branch from origin. Network Git runs in an empty
+//! repository with user authentication, never with the source's local options.
+use crate::project::{git, git_command, valid_revision, verify_unchanged, TOOL_PATH};
+use crate::{inspect_project, validate_consent, Consent, CoreError, ProjectSnapshot};
+use serde::Serialize;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+#[derive(Serialize)]
+pub struct Preview {
+    pub target: String,
+    pub branch: String,
+    pub changes: String,
+}
+
+fn refused() -> CoreError {
+    CoreError::InvalidProject("Git update refused".into())
+}
+
+pub fn source(path: &Path) -> Result<(ProjectSnapshot, String), CoreError> {
+    if !path.symlink_metadata()?.is_dir() {
+        return Err(refused());
+    }
+    let path = path.canonicalize()?;
+    let root = path
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(&path);
+    let project = inspect_project(root)?;
+    let branch = git(root, &["symbolic-ref", "-q", "--short", "HEAD"])
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    Ok((project, branch))
+}
+
+fn checked(path: &Path, consent: &Consent) -> Result<(ProjectSnapshot, String), CoreError> {
+    let (project, branch) = source(path)?;
+    validate_consent(&project, consent)?;
+    let root = &project.root;
+    if branch.is_empty()
+        || branch.starts_with('-')
+        || !root.join(".git").symlink_metadata()?.is_dir()
+        || git_command(root)
+            .args([
+                "config",
+                "--name-only",
+                "--get-regexp",
+                r"^(filter\.|url\.|include|core\.worktree|core\.sshcommand|merge\..*\.driver)",
+            ])
+            .stdout(Stdio::null())
+            .status()?
+            .code()
+            != Some(1)
+        || git(root, &["ls-files", "-v", "-z"])?
+            .split_terminator('\0')
+            .any(|s| !s.starts_with("H "))
+    {
+        return Err(refused());
+    }
+    Ok((project, branch))
+}
+
+fn run(command: &mut Command) -> Result<(), CoreError> {
+    if command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?
+        .success()
+    {
+        Ok(())
+    } else {
+        Err(refused())
+    }
+}
+
+fn target_ok(root: &Path, revision: &str, target: &str) -> Result<(), CoreError> {
+    if !valid_revision(target) {
+        return Err(refused());
+    }
+    run(git_command(root).args(["merge-base", "--is-ancestor", revision, target]))?;
+    let tree = git(root, &["ls-tree", "-rz", "--full-tree", target])?;
+    if tree.split_terminator('\0').any(|entry| {
+        !(entry.starts_with("100644 blob ") || entry.starts_with("100755 blob "))
+            || entry.ends_with("\t.gitmodules")
+    }) {
+        return Err(refused());
+    }
+    Ok(())
+}
+
+pub fn preview(path: &Path, consent: &Consent) -> Result<Preview, CoreError> {
+    let (project, branch) = checked(path, consent)?;
+    let root = &project.root;
+    let url = git(root, &["config", "--local", "--get", "remote.origin.url"])?;
+    let url = url.trim();
+    if !(url.starts_with("https://") || url.starts_with("ssh://") || url.starts_with("git@"))
+        || url.chars().any(char::is_whitespace)
+    {
+        return Err(refused());
+    }
+    let scratch = tempfile::tempdir()?;
+    let temp = scratch.path();
+    run(git_command(temp).args(["init", "--bare", "--template="]))?;
+    let mut fetch = Command::new("git");
+    fetch
+        .current_dir(temp)
+        .env_clear()
+        .env("PATH", TOOL_PATH)
+        .env("GIT_ALLOW_PROTOCOL", "ssh:https")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    for key in ["HOME", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"] {
+        if let Some(value) = std::env::var_os(key) {
+            fetch.env(key, value);
+        }
+    }
+    run(fetch.args([
+        "-c",
+        "core.hooksPath=/dev/null",
+        "fetch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "--",
+        url,
+        &format!("refs/heads/{branch}:refs/heads/incoming"),
+    ]))?;
+    let target = git(temp, &["rev-parse", "refs/heads/incoming"])?
+        .trim()
+        .to_owned();
+    if !valid_revision(&target) {
+        return Err(refused());
+    }
+    verify_unchanged(&project)?;
+    // Transfer objects only. Preview does not change HEAD, the index,
+    // FETCH_HEAD, the work tree or any branch or tag.
+    run(git_command(root)
+        .env("GIT_ALLOW_PROTOCOL", "file")
+        .args([
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--no-auto-maintenance",
+            "--refmap=",
+            "--",
+        ])
+        .arg(temp)
+        .arg(&target))?;
+    target_ok(root, &project.revision, &target)?;
+    let changes = git(
+        root,
+        &[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--stat",
+            &project.revision,
+            &target,
+            "--",
+        ],
+    )?;
+    Ok(Preview {
+        target,
+        branch,
+        changes,
+    })
+}
+
+pub fn apply(
+    path: &Path,
+    consent: &Consent,
+    branch: &str,
+    target: &str,
+) -> Result<(), CoreError> {
+    let (project, current) = checked(path, consent)?;
+    if current != branch {
+        return Err(refused());
+    }
+    target_ok(&project.root, &project.revision, target)?;
+    verify_unchanged(&project)?;
+    run(git_command(&project.root).args([
+        "-c",
+        "merge.autoStash=false",
+        "merge",
+        "--ff-only",
+        "--no-overwrite-ignore",
+        "--no-edit",
+        target,
+    ]))?;
+    let (after, current) = source(path)?;
+    if after.revision != target || current != branch {
+        return Err(refused());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::tests::fixture;
+
+    #[test]
+    fn local_inspection_and_update_refusals_never_contact_a_remote() {
+        let (_temp, root) = fixture();
+        let sub = root.join("sous dossier é");
+        std::fs::create_dir(&sub).unwrap();
+        let (project, branch) = source(&sub).unwrap();
+        assert_eq!(project.root, root.canonicalize().unwrap());
+        let consent = Consent {
+            accepted: true,
+            source_revision: project.revision.clone(),
+            lock_sha256: project.lock_sha256,
+        };
+        assert!(apply(&root, &consent, &branch, "--help").is_err());
+        assert!(apply(&root, &consent, "wrong", &project.revision).is_err());
+        std::fs::write(root.join("flake.lock"), "changed").unwrap();
+        assert!(apply(&root, &consent, &branch, &project.revision).is_err());
+        assert_eq!(std::fs::read_to_string(root.join("flake.lock")).unwrap(), "changed");
+    }
+}

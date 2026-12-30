@@ -223,3 +223,18 @@ pub async fn cache_action(
 ) -> Result<String, DiagnosticReport> {
     background(engine, move |engine| engine.manage_cache(request)).await
 }
+
+#[tauri::command]
+pub async fn desktop_action(
+    app: tauri::AppHandle,
+    action: String,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if action == "quit" {
+        app.exit(0);
+        return Ok(serde_json::Value::Null);
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::session::dispatch(&action, args))
+        .await
+        .map_err(|_| "unavailable".to_owned())?
+}
