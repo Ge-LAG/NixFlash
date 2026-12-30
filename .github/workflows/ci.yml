@@ -42,6 +42,11 @@ jobs:
       - name: Rust tests
         if: ${{ !cancelled() }}
         run: cargo test --locked --workspace
+      - name: Exercise cross-process jobs in a private test home
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked -p nixflash-cli
+          NIXFLASH_TEST_CLI="$PWD/target/debug/nixflash" python3 -IB tests/test_shared_jobs.py -v
       - name: Frontend dependencies
         if: ${{ !cancelled() }}
         run: npm ci --no-audit --no-fund
