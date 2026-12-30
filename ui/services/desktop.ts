@@ -36,7 +36,7 @@ export interface Job {
 
 type BoundImage = { file: string; expected: ImageManifest };
 export type LifecycleRequest = {
-  area: 'vault' | 'images' | 'storage';
+  area: 'vault' | 'images' | 'storage' | 'activity';
   action: string;
   [key: string]: unknown;
 };

@@ -159,6 +159,26 @@ class SharedJobs(unittest.TestCase):
                         cwd=self.home, env=self.env, stdout=sp.PIPE, check=True, timeout=20)
         self.assertEqual(json.loads(result.stdout), {"projects": []})
 
+    def test_lifecycle_log_redacts_inputs_and_reconciles_after_crash(self):
+        def lifecycle(area, action, payload, check=True):
+            return sp.run([self.cli, "lifecycle", area, action], input=json.dumps(payload),
+                          cwd=self.home, env=self.env, stdout=sp.PIPE, stderr=sp.PIPE,
+                          text=True, check=check, timeout=20)
+
+        bad = lifecycle("images", "verify", {"id": "PRIVATE-INPUT"}, check=False)
+        self.assertNotEqual(bad.returncode, 0)
+        data = lifecycle("activity", "list", {}).stdout
+        self.assertNotIn("PRIVATE-INPUT", data)
+        self.assertNotIn(str(self.home), data)
+        row, = json.loads(data)["operations"]
+        self.assertEqual(row["state"], "failed")
+        path = self.home / ".local/share/nixflash/activity-v1/recent.json"
+        row.update(state="running", finished=None)
+        path.write_text(json.dumps({"operations": [row]}))
+        after, = json.loads(lifecycle("activity", "list", {}).stdout)["operations"]
+        self.assertEqual(after["state"], "interrupted")
+        self.assertEqual(row["id"], after["id"])
+
     def test_follow_duplicate_cancel_and_verify_in_fresh_processes(self):
         with self.worker("slow") as (child, control, first, args):
             self.assertEqual(self.read("jobs", first)["state"], "running")

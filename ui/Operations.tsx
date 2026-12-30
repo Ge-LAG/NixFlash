@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { type Language, translate } from './i18n';
 import { local, size } from './Workbench';
+import { ActivityHistory } from './ActivityHistory';
 import { Activity, Host } from './BuildDashboard';
 import type { DesktopCommand, Job, Verified } from './services/desktop';
 
@@ -33,7 +34,7 @@ export function useOperations(command?: DesktopCommand) {
   const refresh = () => setGeneration(value => value + 1);
   const active = jobs.find(job => job.state === 'running');
   return {
-    active, jobs, offline, refresh, setChosen,
+    active, jobs, offline, refresh, setChosen, command,
     selected: jobs.find(job => job.id === chosen) ?? active ?? jobs[0],
     follow(job: Job) {
       setJobs(previous => [job, ...previous.filter(entry => entry.id !== job.id)]);
@@ -158,6 +159,7 @@ export function OperationsPanel({ operations, language, cancel, show, reopen, bu
       <p className="subtle">{l('Les phases peuvent se chevaucher. Seules les observations transmises par le moteur sont affichées.',
         'Phases can overlap. Only observations reported by the engine are shown.')}</p>
     </>}
+    {operations.command && <ActivityHistory command={operations.command} language={language} />}
   </section>;
 }
 

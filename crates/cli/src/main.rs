@@ -37,7 +37,7 @@ struct Cli {
 enum Commands {
     /// Manage images, encrypted snapshots or replicas. Supply JSON options on stdin.
     Lifecycle {
-        #[arg(value_parser = ["images", "vault", "storage"])]
+        #[arg(value_parser = ["images", "vault", "storage", "activity"])]
         area: String,
         action: String,
     },
