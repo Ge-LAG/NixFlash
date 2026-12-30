@@ -118,6 +118,17 @@ export function BackupGuide({ language }: { language: Language }) {
 }
 
 const errors = {
+  storage_pending: ['Nettoyage interrompu. Consultez Destinations et entretien avant de poursuivre.',
+    'Cleanup interrupted. Review Destinations and maintenance before continuing.'],
+  storage_incomplete: ['Inventaire incomplet ou modifié. Vérifiez le dépôt et les copies disponibles.',
+    'Incomplete or changed inventory. Check the repository and available copies.'],
+  tool: ['Restic est indisponible. Vérifiez le paquet installé.', 'Restic is unavailable. Check your installation.'],
+  corrupt: ['Le dépôt ou un composant est illisible. Ne purgez rien. Vérifiez une autre copie.', 'Repository or component unreadable. Do not prune. Check another copy.'],
+  source: ['Le projet, la révision ou les fichiers sources ne correspondent pas aux données attendues.', 'Project, revision or source files do not match the expected data.'],
+  version: ['Format de sauvegarde ou version de Restic incompatible.', 'Incompatible backup format or Restic version.'],
+  input: ['Vérifiez la sélection, les permissions et le dossier de destination.', 'Check your selection, permissions and destination folder.'],
+  external: ['Copie externe non confirmée. Reconnectez le support, vérifiez l’espace disponible et contrôlez tout fichier partiel avant de réessayer.',
+    'External copy unconfirmed. Reconnect storage, check available space and inspect partial files before retrying.'],
   missing: ['Fichier introuvable. Reconnectez la destination ou sélectionnez une autre copie.',
     'File missing. Reconnect the destination or choose another copy.'],
   invalid: ['Données incompatibles ou modifiées. Revérifiez le fichier et sa provenance.',
@@ -148,7 +159,8 @@ export function useLifecycle({ command, run, language }: LifecycleProps) {
     catch (cause) {
       const raw = cause instanceof Error ? cause.message : cause;
       const code = typeof raw === 'string' ? raw.replace(/^(image|vault)_/, '') : '';
-      if (code === 'proof' || code === 'changed') setFailure('invalid');
+      if (code === 'no_space') setFailure('space');
+      else if (code === 'proof' || code === 'changed') setFailure('invalid');
       else if (Object.prototype.hasOwnProperty.call(errors, code)) setFailure(code as keyof typeof errors);
       else setFailure('unavailable');
     }

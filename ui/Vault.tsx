@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Language } from './i18n';
+import { type Language, translate } from './i18n';
 import { local } from './Workbench';
 import {
   absolute, BackupGuide, Confirmation, type LifecycleProps, PathSelector,
@@ -12,17 +12,23 @@ import type { ProjectRef } from './services/desktop';
 interface Snapshot {
   id: string; project: string; profile: string; revision: string; lock_sha256: string;
   created: number; bytes: number; paths: number; exclusive_bytes: number; shared_bytes: number;
+  compressed_bytes?: number; shared_paths?: number;
   added_bytes: number | null; source_bytes: number | null;
+}
+interface Totals {
+  logical_bytes: number; unique_paths: number; unique_bytes: number; shared_bytes: number; saved_bytes: number;
+  shared_paths?: number; unique_objects?: number; unique_object_bytes?: number;
+  unique_compressed_bytes?: number; compressed_saved_bytes?: number;
 }
 interface Repository {
   repository_id: string;
   format: number;
   key_path: string;
   snapshots: Snapshot[];
-  stats: {
-    logical_bytes: number; unique_paths: number; unique_bytes: number; shared_bytes: number;
-    physical_bytes: number; saved_bytes: number; transfer_bytes: number | null;
+  stats: Totals & {
+    physical_bytes: number; transfer_bytes: number | null; free_bytes?: number; interrupted?: number;
   };
+  projects?: Record<string, Totals>;
   verified?: string;
   created?: string;
   restored?: string;
@@ -40,25 +46,60 @@ type VaultProps = LifecycleProps & {
 type Pending = { action: string; fields: Fields; title: string; explanation: string; phrase?: string };
 type Submit = (action: string, fields?: Fields) => void;
 
+function TotalsPanel({ totals, caption, language }: { totals: Totals; caption: string; language: Language }) {
+  const l = local(language);
+  const count = (n?: number) => n?.toLocaleString(language) ?? translate(language, 'unknown');
+  return <>
+    <dl>
+      <div><dt>{l('Chemins distincts', 'Distinct paths')}</dt><dd>{count(totals.unique_paths)}</dd></div>
+      <div><dt>{l('Chemins communs', 'Shared paths')}</dt><dd>{count(totals.shared_paths)}</dd></div>
+      <div><dt>{l('Objets NAR distincts', 'Distinct NAR objects')}</dt><dd>{count(totals.unique_objects)}</dd></div>
+    </dl>
+    <UsageTable language={language} caption={caption} rows={[
+      [l('Volume logique avant partage', 'Logical size before sharing'), totals.logical_bytes],
+      [l('Volume logique dédupliqué par chemin', 'Logical size deduplicated by path'), totals.unique_bytes],
+      [l('Objets NAR uniques', 'Unique NAR objects'), totals.unique_object_bytes],
+      [l('Part commune comptée une fois', 'Shared data counted once'), totals.shared_bytes],
+      [l('Répétitions évitées', 'Repeated content avoided'), totals.saved_bytes],
+      [l('Objets NAR compressés uniques', 'Unique compressed NAR objects'), totals.unique_compressed_bytes],
+      [l('Répétitions évitées après compression', 'Avoided duplicate compressed content'), totals.compressed_saved_bytes],
+    ]} />
+  </>;
+}
+
 function Stats({ repository, language }: { repository: Repository; language: Language }) {
   const { stats, snapshots } = repository;
   const l = local(language);
+  const date = (seconds: number) => new Date(seconds * 1000).toLocaleString(language);
+  const series = [...snapshots].sort((a, b) => a.created - b.created);
+  const name = (item: Snapshot) => date(item.created) + ' · ' + item.profile + ' · ' + item.id.slice(0, 10);
   return <details className="nf-card">
     <summary>{l('Déduplication et volumes', 'Deduplication and volumes')}</summary>
-    <p>{stats.unique_paths.toLocaleString(language)} {l('chemins distincts', 'distinct paths')}</p>
-    <UsageTable language={language} caption={l('Dépôt de composants', 'Component repository')} rows={[
-      [l('Volume logique avant partage', 'Logical size before sharing'), stats.logical_bytes],
-      [l('Volume logique dédupliqué', 'Deduplicated logical size'), stats.unique_bytes],
-      [l('Part commune comptée une fois', 'Shared data counted once'), stats.shared_bytes],
-      [l('Répétitions évitées', 'Repeated content avoided'), stats.saved_bytes],
-      [l('Volume physique observé', 'Observed physical size'), stats.physical_bytes],
+    <TotalsPanel totals={stats} language={language} caption={l('Dépôt de composants', 'Component repository')} />
+    <UsageTable language={language} caption={l('Fichiers et transfert', 'Files and transfer')} rows={[
+      [l('Longueur cumulée des fichiers', 'Sum of file lengths'), stats.physical_bytes],
+      [l('Espace libre du volume', 'Volume free space'), stats.free_bytes],
       [l('Transfert', 'Transfer'), stats.transfer_bytes],
     ]} />
-    <p>{l('Les tailles NAR décrivent les composants Nix. Le chiffrement, la compression et Btrfs peuvent modifier l’espace réellement occupé.',
-      'NAR sizes describe Nix components. Encryption, compression and Btrfs can change the physical space used.')}</p>
-    {!!snapshots.length && <UsageTable language={language} caption={l('Évolution des volumes logiques', 'Logical size over time')}
-      rows={[...snapshots].sort((a, b) => a.created - b.created).map(item =>
-        [new Date(item.created * 1000).toLocaleString(language) + ' · ' + item.profile + ' · ' + item.id.slice(0, 10), item.bytes])} />}
+    <p>{l('Les tailles NAR compressées précèdent le chiffrement et excluent les métadonnées. Les longueurs des fichiers chiffrés ne mesurent pas les blocs physiques alloués ou récupérables, notamment avec Btrfs.',
+      'Compressed NAR sizes precede encryption and exclude metadata. Encrypted file lengths do not measure allocated or recoverable physical blocks, especially on Btrfs.')}</p>
+    {Object.entries(repository.projects ?? {}).map(([id, totals]) => {
+      const group = series.filter(item => item.project === id);
+      return <details key={id} className="nf-card">
+        <summary>{l('Projet', 'Project')} · {id.slice(0, 12)} · {group.length} {l('instantanés', 'snapshots')}</summary>
+        <code className="path">{id}</code>
+        {!!group.length && <p>{l('Période d’archivage', 'Archive period')} · {date(group[0].created)} → {date(group[group.length - 1].created)}</p>}
+        <TotalsPanel totals={totals} language={language} caption={l('Volumes du projet', 'Project volumes')} />
+        <p>{l('Plusieurs projets peuvent partager les mêmes composants. Ne cumulez pas ces totaux.',
+          'Projects can share components. Do not add these totals together.')}</p>
+      </details>;
+    })}
+    {!!series.length && <>
+      <UsageTable language={language} caption={l('Évolution des volumes logiques', 'Logical size over time')}
+        rows={series.map(item => [name(item), item.bytes])} />
+      <UsageTable language={language} caption={l('Croissance observée des fichiers chiffrés', 'Observed growth of encrypted files')}
+        rows={series.map(item => [name(item), item.added_bytes])} />
+    </>}
   </details>;
 }
 
@@ -75,6 +116,7 @@ function Capture({ source, service, submit, ask, ...props }: VaultProps & {
     {l('Pour ajouter une version ou importer une archive de composants, ouvrez le projet et approuvez sa révision. La consultation et la récupération restent disponibles sans clone.',
       'To add a version or import a component archive, open the project and approve its revision. Browsing and recovery remain available without a clone.')}
   </p>;
+  const project = { project: source.path, revision: source.revision, lock_sha256: source.lock_sha256 };
   const cache = async (action: 'list' | 'verify') => {
     const raw = await service.cacheAction!({
       ...source, action, id: '', profile: '', file: action === 'verify' ? file : '', confirm: '',
@@ -96,7 +138,7 @@ function Capture({ source, service, submit, ask, ...props }: VaultProps & {
     const data = await cache('verify');
     if (!/^[a-f0-9]{64}$/.test(data.fingerprint) || !data.verified) throw new Error('vault_invalid');
     ask({
-      action: 'import', fields: { ...source, file, confirm: data.fingerprint },
+      action: 'import', fields: { ...project, file, confirm: data.fingerprint },
       title: l('Importer cette archive', 'Import this archive'),
       explanation: [file, data.verified.profile, data.verified.revision, 'SHA-256', data.fingerprint].join(' · '),
     });
@@ -125,7 +167,7 @@ function Capture({ source, service, submit, ask, ...props }: VaultProps & {
           {l('Inclure les fichiers suivis de cette révision. J’ai vérifié qu’ils ne contiennent aucun secret.',
             'Include tracked files for this revision. I checked them for secrets.')}
         </label>
-        <button className="primary" onClick={() => submit('save', { ...source, id, include_sources: include })}>
+        <button className="primary" onClick={() => submit('save', { ...project, id, include_sources: include })}>
           {l('Enregistrer un instantané', 'Save snapshot')}
         </button>
       </>}
@@ -138,13 +180,18 @@ function Capture({ source, service, submit, ask, ...props }: VaultProps & {
   </details>;
 }
 
-function SnapshotPanel({ snapshot, submit, verified, ask, ...props }: LifecycleProps & {
-  snapshot: Snapshot; submit: Submit; verified: boolean; ask(pending?: Pending): void;
+function SnapshotPanel({ snapshot, submit, verified, ask, signature, project, clearSignature, ...props }: LifecycleProps & {
+  project?: string; clearSignature(): void;
+  snapshot: Snapshot; submit: Submit; verified: boolean; signature: boolean; ask(pending?: Pending): void;
 }) {
   const { language } = props;
   const l = local(language);
   const [destination, setDestination] = useState('');
+  const [attach, setAttach] = useState(false);
   const id = snapshot.id;
+  const restore = { snapshot: id, confirm: id, ...(attach && project ? { project } : {}) };
+  const catalog = attach && project ? ' · ' + project
+    : ' · ' + l('Catalogue indépendant du clone', 'Independent catalog without a clone');
   return <article className="nf-card">
     <h3>{snapshot.profile} · {new Date(snapshot.created * 1000).toLocaleString(language)}</h3>
     <code className="path">Git · {snapshot.revision}</code>
@@ -153,10 +200,12 @@ function SnapshotPanel({ snapshot, submit, verified, ask, ...props }: LifecycleP
     <p>{snapshot.paths.toLocaleString(language)} {l('composants', 'components')} · {quantity(snapshot.bytes, language)}</p>
     <details>
       <summary>{l('Partage entre versions', 'Sharing between versions')}</summary>
-      <UsageTable language={language} caption={l('Tailles logiques', 'Logical sizes')} rows={[
+      <p>{l('Chemins communs', 'Shared paths')} · {snapshot.shared_paths?.toLocaleString(language) ?? translate(language, 'unknown')}</p>
+      <UsageTable language={language} caption={l('Mesures de la version', 'Version measurements')} rows={[
         [l('Exclusif', 'Exclusive'), snapshot.exclusive_bytes],
         [l('Partagé', 'Shared'), snapshot.shared_bytes],
-        [l('Ajouts', 'Added'), snapshot.added_bytes],
+        [l('NAR compressés', 'Compressed NARs'), snapshot.compressed_bytes],
+        [l('Croissance des fichiers chiffrés', 'Encrypted file growth'), snapshot.added_bytes],
         [l('Fichiers sources', 'Source files'), snapshot.source_bytes],
       ]} />
     </details>
@@ -165,13 +214,35 @@ function SnapshotPanel({ snapshot, submit, verified, ask, ...props }: LifecycleP
     </button>
     {verified && <>
       <p className="level-ok" role="status">✓ {l('Instantané vérifié', 'Snapshot verified')}</p>
+      {project && <>
+        <label className="consent"><input type="checkbox" checked={attach} onChange={event => {
+          ask(); clearSignature(); setAttach(event.target.checked);
+        }} />
+          {l('Rattacher la protection au clone approuvé après contrôle de la révision',
+            'Attach protection to the approved clone after checking its revision')}
+        </label>
+        <code className="path">{project}</code>
+      </>}
       <button className="primary" onClick={() => ask({
-        action: 'restore', fields: { snapshot: id, confirm: id },
+        action: 'restore', fields: restore,
         title: l('Restaurer les composants', 'Restore components'),
         explanation: l('Le magasin Nix recevra les composants vérifiés. Une protection conservera le système. Aucune image n’est écrite sur un support.',
-          'Verified components will be imported into the Nix store. A protection will retain the system. No image is written to media.'),
+          'Verified components will be imported into the Nix store. A protection will retain the system. No image is written to media.') + catalog,
         phrase: id.slice(0, 12),
       })}>{l('Restaurer les composants', 'Restore components')}</button>
+      {signature && <div className="warning" role="alert">
+        <div>
+          <p>{l('Le démon Nix a refusé la signature dans cette session. Une autorisation ponctuelle peut permettre l’import de cette seule copie vérifiée. Aucune clé permanente ne sera ajoutée.',
+            'The Nix daemon refused the signature in this session. A one-time authorization may allow importing this verified copy only. No permanent key will be added.')}</p>
+          <button className="secondary" onClick={() => ask({
+            action: 'restore_admin', fields: restore,
+            title: l('Autoriser l’import signé', 'Authorize signed import'),
+            explanation: l('Après une nouvelle vérification, le système pourra demander une autorisation d’administration pour cet import hors ligne.',
+              'Following another verification, the system may ask for administrator permission for this offline import.') + catalog,
+            phrase: id.slice(0, 12),
+          })}>{l('Préparer l’autorisation ponctuelle', 'Prepare one-time authorization')}</button>
+        </div>
+      </div>}
       <PathSelector {...props} value={destination} onChange={value => { setDestination(value); ask(); }}
         label={l('Destination de récupération', 'Recovery destination')} />
       <button className="secondary" disabled={!absolute(destination)}
@@ -200,6 +271,7 @@ function Vault({ repository, source, service, ...props }: VaultProps) {
   const [project, setProject] = useState('');
   const [key, setKey] = useState('');
   const [localAuthority, setLocalAuthority] = useState(false);
+  const [signature, setSignature] = useState('');
   const [done, setDone] = useState('');
   const picker = { ...props, run: perform };
   const request = async (action: string, fields: Fields = {}) => {
@@ -212,8 +284,20 @@ function Vault({ repository, source, service, ...props }: VaultProps) {
   const submit: Submit = (action, fields) => perform(async () => {
     ask(undefined);
     setDone('');
-    setData(undefined);
-    const result = await request(action, fields);
+    setSignature('');
+    let result: Repository;
+    try {
+      result = await request(action, fields);
+    } catch (error) {
+      if (action === 'restore' && error === 'vault_signature' && typeof fields?.snapshot === 'string'
+          && data?.verified === fields.snapshot) {
+        setSignature(fields.snapshot);
+        return;
+      }
+      if (action === 'export' && error === 'lifecycle_failed') throw new Error('vault_external');
+      if (action !== 'export' && action !== 'sources') setData(undefined);
+      throw error;
+    }
     if (!Array.isArray(result.snapshots) || !result.stats) throw new Error('vault_invalid');
     if (action === 'recover_key') setKey('');
     setData(result);
@@ -266,6 +350,7 @@ function Vault({ repository, source, service, ...props }: VaultProps) {
       <div className="nf-card">
         <h3>{l('Dépôt de sauvegarde', 'Backup repository')} · {data.snapshots.length} {l('instantanés', 'snapshots')}</h3>
         <code className="path">{data.repository_id}</code>
+        {!!data.stats.interrupted && <p role="alert" className="warning">{l('Instantanés interrompus à examiner', 'Interrupted snapshots to review')} · {data.stats.interrupted}</p>}
         <p>{l('Sauvegardez cette clé privée séparément du dépôt. Sans elle, les composants chiffrés peuvent être perdus.',
           'Back up this private key separately from the repository. Without it, encrypted components may be lost.')}</p>
         <code className="path">{data.key_path}</code>
@@ -288,7 +373,8 @@ function Vault({ repository, source, service, ...props }: VaultProps) {
           </select>
         </label>
         <SnapshotPanel key={snapshot.id} {...picker} snapshot={snapshot}
-          verified={data.verified === snapshot.id} ask={ask} submit={submit} />
+          project={source?.path} clearSignature={() => setSignature('')}
+          verified={data.verified === snapshot.id} signature={signature === snapshot.id} ask={ask} submit={submit} />
       </>}
       <Stats repository={data} language={language} />
       <Capture {...picker} source={source} service={service} repository={repository} submit={submit} ask={ask} />
@@ -317,7 +403,7 @@ export function Backups({ source, service, ...props }: Omit<VaultProps, 'reposit
       </button>
     </div>
     {storage ? <StoragePanel key={repository} {...props} repository={repository} />
-      : absolute(repository) ? <Vault key={repository} {...props} repository={repository} service={service} source={source} />
+      : absolute(repository) ? <Vault key={JSON.stringify([repository, source?.path, source?.revision, source?.lock_sha256])} {...props} repository={repository} service={service} source={source} />
       : <p className="subtle">{l('Sélectionnez un dossier pour créer, ouvrir ou récupérer un dépôt.', 'Choose a folder to create, open or recover a repository.')}</p>}
   </section>;
 }

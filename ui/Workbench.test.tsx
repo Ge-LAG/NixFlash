@@ -83,6 +83,7 @@ const prepare = async () => {
   fireEvent.click(await screen.findByRole('button', { name: /Continuer/ }));
   click(/Fixture board/);
   click(/Continuer/);
+  await screen.findByText(/1 Gio/);
 };
 
 describe('Local desktop workflow', () => {

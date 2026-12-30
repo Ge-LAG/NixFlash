@@ -33,11 +33,12 @@ const catalog = {
     exclusive_bytes: 0, missing: 0, orphan_archives: 0, duplicates: 0, incomplete: 0,
     temporary: 0, free_bytes: 2 ** 32, alert: false },
 };
-function fixture() {
+function fixture(signature = false) {
   const calls: LifecycleRequest[] = [];
   const execute = async (_command: string, request: LifecycleRequest) => {
     calls.push(request);
     if (request.area === 'vault') {
+      if (request.action === 'restore' && signature) throw 'vault_signature';
       if (request.action === 'verify') return { ...vault, verified: id };
       return vault;
     }
@@ -113,6 +114,55 @@ describe('Life cycle controls', () => {
     click('Confirm · Restore components');
     await waitFor(() => expect(calls).toContainEqual({ area: 'vault', action: 'restore',
       repository: '/fixture/other', snapshot: id, confirm: id }));
+  });
+
+  it('offers one-time signed import only after refusal and requires a separate confirmation', async () => {
+    const { props, calls } = fixture(true);
+    const source = { path: '/fixture/clone', accepted: true, revision: snapshot.revision, lock_sha256: snapshot.lock_sha256 };
+    render(<Backups {...props} source={source} service={new TauriService()} />);
+    change('Backup repository folder', repository);
+    click('Open repository');
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify snapshot' }));
+    fireEvent.click(await screen.findByLabelText('Attach protection to the approved clone after checking its revision'));
+    click('Restore components');
+    expect(screen.queryByText('Prepare one-time authorization')).toBeNull();
+    change('Enter the exact text to confirm', id.slice(0, 12));
+    click('Confirm · Restore components');
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare one-time authorization' }));
+    expect(calls.map(call => call.action)).toEqual(['list', 'verify', 'restore']);
+    expect(calls[2]).toMatchObject({ project: source.path, confirm: id, snapshot: id });
+    expect(screen.getByRole('button', { name: 'Confirm · Authorize signed import' })).toBeDisabled();
+    change('Enter the exact text to confirm', id.slice(0, 12));
+    click('Confirm · Authorize signed import');
+    await waitFor(() => expect(calls).toContainEqual({ area: 'vault', action: 'restore_admin',
+      repository, project: source.path, snapshot: id, confirm: id }));
+  });
+
+  it('uses the cache path for inspection and the approved project for save and import', async () => {
+    const { props, calls } = fixture();
+    const source = { path: '/fixture/clone', accepted: true, revision: snapshot.revision, lock_sha256: snapshot.lock_sha256 };
+    const project = { project: source.path, revision: source.revision, lock_sha256: source.lock_sha256 };
+    const file = '/fixture/archive.nfc';
+    const service = new TauriService();
+    const cache = vi.spyOn(service, 'cacheAction')
+      .mockResolvedValueOnce(JSON.stringify({ entries: [{ ...snapshot, present: true, protected: true }] }))
+      .mockResolvedValueOnce(JSON.stringify({ verified: snapshot, fingerprint: id }));
+    render(<Backups {...props} source={source} service={service} />);
+    change('Backup repository folder', repository);
+    click('Open repository');
+    fireEvent.click(await screen.findByText('Add components to the repository'));
+    click('List protected systems');
+    fireEvent.change(await screen.findByLabelText('Protected system'), { target: { value: id } });
+    click('Save snapshot');
+    await waitFor(() => expect(calls).toContainEqual({ area: 'vault', action: 'save', repository,
+      ...project, id, include_sources: false }));
+    change('Standalone .nfc archive', file);
+    click('Verify before import');
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm · Import this archive' }));
+    await waitFor(() => expect(calls).toContainEqual({ area: 'vault', action: 'import', repository,
+      ...project, file, confirm: id }));
+    expect(cache).toHaveBeenNthCalledWith(1, expect.objectContaining({ ...source, action: 'list' }));
+    expect(cache).toHaveBeenNthCalledWith(2, expect.objectContaining({ ...source, action: 'verify', file }));
   });
 
   it('does not enable local purge authority by default', async () => {

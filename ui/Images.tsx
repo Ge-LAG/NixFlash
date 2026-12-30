@@ -16,11 +16,12 @@ interface Plan {
 interface Entry {
   id: string; label: string; profile: string; revision: string; lock_sha256: string;
   date: number; size_bytes: number; sha256: string;
+  actual_bytes?: number;
   verification: 'valid' | 'invalid' | 'unknown'; verified: number | null;
   image: string; manifest: string; present: boolean;
   compressed: string | null; compressed_present: boolean; compressed_bytes: number;
   backups: { file: string; present: boolean; bytes: number }[];
-  favorite: boolean; fallback: boolean; hardware: boolean; source: boolean; snapshot: null;
+  favorite: boolean; fallback: boolean; hardware: boolean; source: boolean; snapshot: { id: string; verified_at: number } | null;
   archives: string[]; protection: { export: boolean; central: boolean; external: number | null; unknown: boolean };
   recovery: ('restore' | 'decompress' | 'locate' | 'rebuild')[];
 }
@@ -54,12 +55,12 @@ function Retention({ language, catalog, submit, project }: {
   const modes: Record<Mode, string> = {
     all: l('Tout conserver', 'Keep all'), latest: l('Conserver les versions récentes', 'Keep latest versions'),
     days: l('Conserver pendant plusieurs jours', 'Keep by age in days'),
-    weekly: l('Une par semaine', 'One per week'), monthly: l('Une par mois', 'One per month'),
-    yearly: l('Une par an', 'One per year'),
+    weekly: l('Conserver par semaine', 'Keep per week'), monthly: l('Conserver par mois', 'Keep per month'),
+    yearly: l('Conserver par an', 'Keep per year'),
   };
   const labels: Record<Mode, string> = {
-    all: '', latest: 'Versions', days: l('Jours', 'Days'), weekly: l('Semaines', 'Weeks'),
-    monthly: l('Mois', 'Months'), yearly: l('Années', 'Years'),
+    all: '', latest: 'Versions', days: l('Jours', 'Days'), weekly: l('Par semaine', 'Per week'),
+    monthly: l('Par mois', 'Per month'), yearly: l('Par an', 'Per year'),
   };
   const groups = Object.keys(kinds) as RuleName[];
   const valid = groups.every(name => Number.isSafeInteger(draft[name].count) && draft[name].count >= 1
@@ -68,6 +69,8 @@ function Retention({ language, catalog, submit, project }: {
     <summary>{l('Règles de conservation', 'Retention rules')}</summary>
     <p>{l('Ces règles proposent un tri. Elles ne déclenchent aucune suppression ni levée de protection.',
       'Rules suggest what to review. They never delete files or release protections.')}</p>
+    <p>{l('Les périodes calendaires sont calculées en temps universel par profil. Les instantanés reposent sur le dernier inventaire connu. Le retrait se prépare séparément depuis Sauvegardes.',
+      'Calendar periods use UTC and are grouped by profile. Snapshot advice uses the last known inventory. Review snapshot removal separately in Backups.')}</p>
     <label className="field">{l('Portée', 'Scope')}
       <select value={scope} onChange={event => {
         setScope(event.target.value);
@@ -122,6 +125,9 @@ function Summary({ catalog, language, select }: {
         [l('Composants exclusifs', 'Exclusive components'), m.exclusive_bytes],
         [l('Espace libre', 'Free space'), m.free_bytes],
       ]} />
+      {catalog.images.length > 0 && <UsageTable language={language} caption={l('Taille déclarée par version', 'Declared size per version')}
+        rows={[...catalog.images].reverse().map(image =>
+          [new Date(image.date * 1000).toLocaleString(language) + ' · ' + image.profile + ' · ' + image.id.slice(0, 10), image.size_bytes])} />}
       <p>{l('Ces mesures peuvent se recouper. Elles ne doivent pas être additionnées et ne garantissent pas un gain physique.',
         'These measurements can overlap. Do not sum them or treat them as physical savings.')}</p>
       <dl>
@@ -142,7 +148,9 @@ function Summary({ catalog, language, select }: {
           <strong>{item.action === 'remove_raw' ? l('Examiner l’image brute', 'Review raw image')
             : item.action === 'remove_compressed' ? l('Examiner la copie compressée', 'Review compressed copy')
             : l('Vérifier la conservation', 'Review retention')}</strong>
-          <p>{item.kind} · {quantity(item.bytes, language)}</p>
+          <p>{item.kind} · {quantity(item.action === 'review' && !item.bytes ? null : item.bytes, language)}</p>
+          {item.kind === 'snapshot' && <p>{l('Ouvrez Sauvegardes puis Destinations et entretien. Relisez le dépôt et vérifiez les références avant tout retrait.',
+            'Open Backups, then Destinations and maintenance. Recheck the repository and references before any removal.')}</p>}
           {image ? <button className="secondary" onClick={() => select(item.id)}>
             {image.profile} · {image.revision.slice(0, 12)}
           </button> : <code>{item.id}</code>}
@@ -216,6 +224,8 @@ function ImageDetails({ entry, project, submit, open, ...props }: LifecycleProps
     <code className="path">{entry.image}</code>
     <p>{entry.present ? l('Image présente', 'Image present') : l('Image absente', 'Image missing')}
       {' · '}{quantity(entry.size_bytes, language)}</p>
+    {entry.present && entry.actual_bytes != null && entry.actual_bytes !== entry.size_bytes &&
+      <p className="warning" role="alert">{l('Taille réelle différente', 'Actual size differs')} · {quantity(entry.actual_bytes, language)}</p>}
     <p>{entry.verification === 'valid' ? l('Dernier contrôle réussi', 'Last check passed')
       : entry.verification === 'invalid' ? l('Échec du dernier contrôle', 'Last check failed')
       : l('Non vérifiée', 'Unchecked')}
@@ -243,7 +253,11 @@ function ImageDetails({ entry, project, submit, open, ...props }: LifecycleProps
             <code className="path">{item.file}</code></p>)}</dd></div>
         <div><dt>{l('Composants .nfc', '.nfc components')}</dt><dd>{entry.archives.length}
           {entry.archives.map(path => <code key={path} className="path">{path}</code>)}</dd></div>
-        <div><dt>{l('Instantané', 'Snapshot')}</dt><dd>{entry.snapshot ?? unknown}</dd></div>
+        <div><dt>{l('Instantané', 'Snapshot')}</dt><dd>{entry.snapshot ? <>
+          <code className="path">{entry.snapshot.id}</code>
+          {l('Dernière lecture', 'Last read')} · {new Date(entry.snapshot.verified_at * 1000).toLocaleString(language)}
+          <p>{l('La présence actuelle doit être contrôlée dans Sauvegardes.', 'Confirm current availability in Backups.')}</p>
+        </> : unknown}</dd></div>
       </dl>
     </details>
     <details>
@@ -319,7 +333,10 @@ export function ImageCatalog({ source, open, ...props }: LifecycleProps & {
   const apply = async (action: string, fields: Fields = {}, scope = project) => {
     setProof('');
     setCompleted(false);
-    const data = await command('lifecycle', { area: 'images', action, project: scope, ...fields });
+    const data = await command('lifecycle', { area: 'images', action, project: scope, ...fields }).catch(error => {
+      if ((action === 'backup' || action === 'copy') && error === 'lifecycle_failed') throw new Error('image_external');
+      throw error;
+    });
     if (!Array.isArray(data.images) || !data.policy || !data.metrics || !Array.isArray(data.recommendations)) {
       throw new Error('image_invalid');
     }
@@ -327,7 +344,10 @@ export function ImageCatalog({ source, open, ...props }: LifecycleProps & {
     setCatalog(result);
     setGeneration(value => value + 1);
     setSelected(id => result.images.some(item => item.id === id) ? id : result.images[0]?.id ?? '');
-    setCompleted(action !== 'list');
+    setCompleted(action !== 'list' && action !== 'verify');
+    if (action === 'verify' && result.images.find(item => item.id === fields.id)?.verification !== 'valid') {
+      throw new Error('image_invalid');
+    }
     if (action === 'restore_key') setKey('');
   };
   const submit: Submit = (action, fields) => perform(() => apply(action, fields));
