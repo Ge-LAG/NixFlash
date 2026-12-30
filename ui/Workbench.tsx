@@ -111,13 +111,14 @@ export function HistoricalDuration({ jobs, request, language }: {
   </div>;
 }
 
-export function ForecastPanel({ forecast, language }: { forecast: Forecast; language: Language }) {
+export function ForecastPanel({ forecast, language, installer }: { forecast: Forecast; language: Language; installer?: boolean }) {
   const l = local(language);
   const number = (n: number | null) => n?.toLocaleString(language) ?? l('Inconnu', 'Unknown');
   return <section className="nf-card" role="status">
-    <h3>{l('Prévision Nix pour le système et l’image', 'Nix forecast for the system and image')}</h3>
+    <h3>{installer ? l('Prévision Nix pour l’ISO', 'Nix forecast for the ISO')
+      : l('Prévision Nix pour le système et l’image', 'Nix forecast for the system and image')}</h3>
     <dl>
-      <div><dt>{l('Sorties déjà présentes sur deux', 'Local outputs out of two')}</dt><dd>{number(forecast.local_outputs_of_two)}</dd></div>
+      {!installer && <div><dt>{l('Sorties déjà présentes sur deux', 'Local outputs out of two')}</dt><dd>{number(forecast.local_outputs_of_two)}</dd></div>}
       <div><dt>{l('Dérivations à construire', 'Derivations to build')}</dt><dd>{number(forecast.derivations_to_build)}</dd></div>
       <div><dt>{l('Chemins à télécharger', 'Store paths to fetch')}</dt><dd>{number(forecast.paths_to_fetch)}</dd></div>
       <div><dt>{l('Volume à télécharger', 'Download size')}</dt><dd>{size(forecast.download_bytes, language)}</dd></div>
@@ -205,8 +206,10 @@ export function Help({ language }: { language: Language }) {
         'Choose a trusted local clone. Inspect its revision and lock before allowing evaluation.')}</li>
       <li>{l('Choisissez le profil de votre machine. Consultez la prévision puis lancez la construction.',
         'Choose the profile for your machine. Preview the work, then start the build.')}</li>
-      <li>{l('Retrouvez votre opération dans l’historique. Contrôlez l’image avant de l’envoyer à Imager.',
-        'Find the operation in history. Verify the image before sending it to Imager.')}</li>
+      <li>{l('Pour un PC UEFI x86-64, ouvrez l’ISO construite dans Images, choisissez Préparer une clé USB et contrôlez le modèle et la capacité avant de confirmer l’effacement.',
+        'For a UEFI x86-64 PC, open the built ISO in Images, choose Prepare USB drive and check the drive model and capacity before confirming erasure.')}</li>
+      <li>{l('Pour une carte Raspberry Pi, retrouvez votre opération dans l’historique. Contrôlez l’image avant de l’envoyer à Imager.',
+        'For Raspberry Pi, find the operation in history. Verify the image before sending it to Imager.')}</li>
       <li>{l('Choisissez et contrôlez vous-même la carte dans Imager. L’écriture efface le support. Le démarrage reste à tester sur la machine cible.',
         'Select and check the card yourself in Imager. Writing erases the medium. Boot must still be tested on the target machine.')}</li>
     </ol>

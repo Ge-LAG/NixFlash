@@ -13,6 +13,7 @@ import time
 # Record action names from this allowlist only. Never log inputs, project
 # paths, object identities, private keys or subprocess diagnostics.
 ACTIONS = {
+    "usb": {"write"},
     "images": {"register", "verify", "update", "copy", "compress", "decompress", "backup",
                "restore", "restore_key", "policy", "policy_reset", "apply", "archive_preview", "archive_retire"},
     "storage": {"add", "copy", "verify", "detach", "queue", "undo", "purge", "resume",
@@ -98,6 +99,7 @@ def main():
     import cache
     import images
     import storage
+    import usb
     try:
         raw = sys.stdin.buffer.read(131073)
         if len(raw) > 131072:
@@ -105,8 +107,11 @@ def main():
         request = json.loads(raw)
         if request["area"] == "activity":
             result = tracked(request, None)
+        elif request["area"] == "usb" and request["action"] == "progress":
+            # Never wait on the writer's operation lease when reading progress.
+            result = usb.handle(request)
         else:
-            action = {"storage": storage.handle, "images": images.handle,
+            action = {"usb": usb.handle, "storage": storage.handle, "images": images.handle,
                       "vault": storage.vault_request}[request["area"]]
             with cache.operations_lock():
                 result = tracked(request, action)
@@ -121,7 +126,7 @@ def main():
         code = getattr(exc, "code", str(exc)) if isinstance(exc, cache.Refused) else ""
         if isinstance(exc, OSError) and exc.errno == 28:
             code = "no_space"
-        elif not isinstance(code, str) or not re.fullmatch(r"(?:vault|image|storage)_[a-z_]{1,28}", code):
+        elif not isinstance(code, str) or not re.fullmatch(r"(?:vault|image|storage|usb)_[a-z_]{1,28}", code):
             code = "lifecycle_failed"
         print(json.dumps({"error": code}))
         return 1

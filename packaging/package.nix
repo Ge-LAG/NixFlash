@@ -6,6 +6,7 @@ let
   appId = "org.nixflash.desktop";
 
   # Only these fixed store paths extend the engine's scrubbed PATH.
+  dbusSite = "${pkgs.python3Packages.dbus-python}/${pkgs.python3.sitePackages}";
   enginePath = lib.makeBinPath (with pkgs; [
     git openssh nix coreutils util-linux age zstd restic
   ]);
@@ -42,6 +43,8 @@ pkgs.rustPlatform.buildRustPackage {
   ];
 
   postPatch = ''
+    # The helper uses python -I. Pin the extension and ignore ambient PYTHONPATH.
+    substituteInPlace scripts/usb.py --replace-fail '@dbusSite@' '${dbusSite}'
     substituteInPlace crates/core/src/project.rs scripts/cache.py \
       --replace-fail '"/run/current-system/sw/bin:' '"${enginePath}:/run/current-system/sw/bin:'
   '';
@@ -56,6 +59,7 @@ pkgs.rustPlatform.buildRustPackage {
   checkPhase = ''
     runHook preCheck
     desktop-file-validate packaging/${appId}.desktop
+    ${pkgs.python3}/bin/python3 -IB -c 'import sys; sys.path.insert(0, "${dbusSite}"); import dbus; assert dbus.SystemBus'
     python3 -IB tests/test_packaging.py
     runHook postCheck
   '';

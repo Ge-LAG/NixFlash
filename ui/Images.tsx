@@ -293,7 +293,7 @@ function ImageDetails({ entry, project, submit, open, archive, review, ...props 
     <button className="primary" disabled={!entry.present} onClick={() => submit('verify', { id })}>
       {l('Contrôler l’intégrité', 'Check integrity')}
     </button>
-    {entry.present && entry.image.endsWith('.img') && <button className="secondary" onClick={() => open(entry.image)}>
+    {entry.present && (entry.image.endsWith('.img') || entry.image.endsWith('.iso')) && <button className="secondary" onClick={() => open(entry.image)}>
       {l('Ouvrir pour vérification et préparation', 'Open for verification and preparation')}
     </button>}
     {!entry.present && entry.recovery.length > 0 && <p>{l('Pistes de récupération', 'Recovery options')} · {entry.recovery.map(key => recovery[key]).join(' · ')}</p>}

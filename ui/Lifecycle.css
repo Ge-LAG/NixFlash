@@ -37,3 +37,9 @@
   .policy-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .life-chart th, .life-chart td { padding-inline: .25rem; font-size: .88rem; }
 }
+
+.usb-writer { overflow-wrap: anywhere; }
+.usb-writer .usb-options { min-width: 0; padding: 1rem 0; }
+.usb-writer .usb-options legend { font-weight: 650; }
+.usb-writer progress { width: 100%; height: 1rem; accent-color: currentColor; }
+.usb-writer .success-panel { margin-top: 1rem; }

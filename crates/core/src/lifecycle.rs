@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 const MODULES: &[(&str, &str)] = &[
     ("cache.py", include_str!("../../../scripts/cache.py")),
     ("images.py", include_str!("../../../scripts/images.py")),
+    ("usb.py", include_str!("../../../scripts/usb.py")),
     ("vault.py", include_str!("../../../scripts/vault.py")),
     ("storage.py", include_str!("../../../scripts/storage.py")),
     (
@@ -70,6 +71,20 @@ pub fn dispatch(args: &Value) -> Result<Value, String> {
     let data = serde_json::to_vec(args).map_err(|_| failure())?;
     if data.len() > 131072 || !args.is_object() {
         return Err(failure());
+    }
+    if args["area"] == "usb" && args["action"] == "preview" {
+        let invalid = || "usb_image".to_owned();
+        let image = std::path::Path::new(args["file"].as_str().ok_or_else(invalid)?);
+        if !image.is_absolute() || image.extension().and_then(|v| v.to_str()) != Some("iso") {
+            return Err(invalid());
+        }
+        let sidecar = image.with_extension("json");
+        let manifest = crate::verify_export(image, &sidecar).map_err(|_| invalid())?;
+        if !manifest.is_pc_installer()
+            || args["expected"] != serde_json::to_value(&manifest).map_err(|_| invalid())?
+        {
+            return Err(invalid());
+        }
     }
     let (success, response) = execute(&data).ok_or_else(failure)?;
     if success {

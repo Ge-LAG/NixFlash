@@ -5,7 +5,7 @@ import type { DesktopCommand } from './services/desktop';
 
 interface Entry {
   id: string;
-  area: 'images' | 'storage' | 'vault';
+  area: 'images' | 'storage' | 'vault' | 'usb';
   action: string;
   state: 'running' | 'interrupted' | 'succeeded' | 'failed';
   started: number;
@@ -18,7 +18,7 @@ function valid(entry: unknown): entry is Entry {
   const instant = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 8640000000000;
   return typeof id === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(id)
     && typeof action === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(action)
-    && ['images', 'vault', 'storage'].includes(area)
+    && ['images', 'vault', 'storage', 'usb'].includes(area)
     && ['running', 'interrupted', 'succeeded', 'failed'].includes(state)
     && instant(started) && (finished === null || instant(finished));
 }
@@ -28,8 +28,9 @@ export function ActivityHistory({ language, command }: { language: Language; com
   const [snapshot, setSnapshot] = useState<{ entries: Entry[]; read: Date }>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const areas = { images: 'Images', vault: l('Sauvegardes', 'Backups'), storage: l('Stockage', 'Storage') };
+  const areas = { usb: 'USB', images: 'Images', vault: l('Sauvegardes', 'Backups'), storage: l('Stockage', 'Storage') };
   const actions: Record<string, string> = {
+    write: l('Écriture et relecture USB', 'USB write and read-back'),
     init: l('Initialisation', 'Initialize'), list: l('Inventaire', 'Inventory'), projects: l('Projets', 'Projects'),
     register: l('Enregistrement', 'Register'), update: l('Mise à jour', 'Update'), policy: l('Rétention', 'Retention'),
     policy_reset: l('Réinitialisation des règles', 'Reset rules'), backup: l('Sauvegarde', 'Backup'),

@@ -26,7 +26,7 @@ use thiserror::Error;
 #[command(
     name = "nixflash",
     version,
-    about = "Préparer NixOS, vérifier les images et ouvrir Raspberry Pi Imager"
+    about = "Préparer NixOS pour une clé USB UEFI ou une carte Raspberry Pi"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -40,9 +40,9 @@ enum Commands {
         #[arg(long)]
         output: Option<PathBuf>,
     },
-    /// Manage images, encrypted snapshots or replicas. Supply JSON options on stdin.
+    /// Manage images, USB installers, snapshots or replicas. Read JSON from stdin.
     Lifecycle {
-        #[arg(value_parser = ["images", "vault", "storage", "activity"])]
+        #[arg(value_parser = ["images", "vault", "storage", "activity", "usb"])]
         area: String,
         action: String,
     },

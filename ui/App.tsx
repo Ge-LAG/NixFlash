@@ -471,6 +471,7 @@ export default function App({ service: initialService = defaultService }: AppPro
           }}>← {l('Retour au catalogue', 'Back to catalog')}</button>}
           {command && view === 'images' && <ImagePanel language={language} image={image}
             key={image?.location.manifest_path} choose={openExport}
+            usb={{ command, language, busy, run }}
             recorded={!!image && operations.jobs.some(job => job.manifest && job.location
               && job.location.manifest_path === image.location.manifest_path
               && (Object.keys(image.manifest) as (keyof ImageManifest)[])
@@ -580,7 +581,7 @@ export default function App({ service: initialService = defaultService }: AppPro
                 </button>
                 {!canKeep && <p>{l('Prévision système et image réservée aux profils Pi 5 compatibles.',
                   'System and image preview requires a compatible Pi 5 profile.')}</p>}
-                {forecast && <ForecastPanel forecast={forecast} language={language} />}
+                {forecast && <ForecastPanel forecast={forecast} language={language} installer={profile?.kind === 'installer'} />}
                 {request && !operations.offline && <HistoricalDuration jobs={operations.jobs} request={request} language={language} />}
               </div>
             </>}

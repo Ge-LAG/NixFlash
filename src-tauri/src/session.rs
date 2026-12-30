@@ -255,13 +255,22 @@ fn verified(action: &str, args: &Value) -> Result<Value> {
     let path = Path::new(field(args, "file")?);
     if !matches!(
         path.extension().and_then(|v| v.to_str()),
-        Some("img" | "json")
+        Some("img" | "iso" | "json")
     ) {
         return Err(invalid());
     }
     let parent = directory(path.parent().ok_or_else(invalid)?)?;
-    let image = path.with_extension("img");
+    let raw = path.with_extension("img");
+    let iso = path.with_extension("iso");
+    let image = match (fs::symlink_metadata(&raw), fs::symlink_metadata(&iso)) {
+        (Ok(_), Err(e)) if e.kind() == io::ErrorKind::NotFound => raw,
+        (Err(e), Ok(_)) if e.kind() == io::ErrorKind::NotFound => iso,
+        _ => return Err("verification_failed".into()),
+    };
     let file = path.with_extension("json");
+    if path != file && path != image {
+        return Err("verification_failed".into());
+    }
     let expected: Option<ImageManifest> =
         serde_json::from_value(args["expected"].clone()).map_err(|_| invalid())?;
     let manifest = verify_export(&image, &file).map_err(explain)?;
@@ -443,6 +452,10 @@ mod tests {
         changed["profile_name"] = json!("replaced");
         fs::write(file, changed.to_string()).unwrap();
         assert!(dispatch("verify", args.clone()).is_err());
+        let duplicate = file.with_extension("iso");
+        fs::write(&duplicate, b"ambiguous").unwrap();
+        assert!(dispatch("verify", args.clone()).is_err());
+        fs::remove_file(duplicate).unwrap();
         fs::write(image, b"changed").unwrap();
         assert!(dispatch("report", args).is_err());
     }

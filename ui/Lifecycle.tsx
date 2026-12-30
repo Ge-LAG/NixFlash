@@ -118,6 +118,23 @@ export function BackupGuide({ language }: { language: Language }) {
 }
 
 const errors = {
+  usb_service: ['UDisks2 est indisponible. Utilisez le paquet NixFlash installé dans une session de bureau.',
+    'UDisks2 is unavailable. Use the installed NixFlash package in a desktop session.'],
+  usb_authorization: ['Accès exclusif refusé. Vérifiez la demande système, démontez les volumes et recommencez.',
+    'Exclusive access denied. Check system authorization, unmount the volumes and retry.'],
+  usb_changed: ['L’image ou la clé a changé. Recommencez le contrôle.', 'Image or drive changed. Review the selection again.'],
+  usb_device: ['Clé indisponible, occupée ou remplacée. Actualisez la liste.', 'Drive unavailable, busy or replaced. Refresh the list.'],
+  usb_image: ['ISO UEFI ou manifeste non conforme. Vérifiez la construction.', 'Invalid UEFI ISO or manifest. Check the build.'],
+  usb_capacity: ['Clé trop petite pour cette ISO.', 'Drive too small for this ISO.'],
+  usb_trust: ['Historique absent. Vérifiez le SHA-256 avec une source indépendante.',
+    'History missing. Check the SHA-256 with an independent source.'],
+  usb_expired: ['Confirmation expirée ou déjà utilisée. Préparez une nouvelle sélection.',
+    'Confirmation expired or already used. Prepare a new selection.'],
+  usb_confirmation: ['Confirmation incorrecte. Recommencez le contrôle.', 'Incorrect confirmation. Review again.'],
+  usb_incomplete: ['Écriture potentiellement incomplète. Ne démarrez pas sur cette clé. Vérifiez le support et recommencez.',
+    'Write may be incomplete. Do not boot from this drive. Check the drive and start again.'],
+  usb_readback: ['Échec de la relecture. Ne démarrez pas sur cette clé. Vérifiez ou remplacez le support.',
+    'Read-back failed. Do not boot from this drive. Check or replace it.'],
   storage_pending: ['Nettoyage interrompu. Consultez Destinations et entretien avant de poursuivre.',
     'Cleanup interrupted. Review Destinations and maintenance before continuing.'],
   storage_incomplete: ['Inventaire incomplet ou modifié. Vérifiez le dépôt et les copies disponibles.',

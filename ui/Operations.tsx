@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { type Language, translate } from './i18n';
 import { local, size } from './Workbench';
+import { UsbWriter } from './UsbWriter';
+import type { LifecycleProps } from './Lifecycle';
 import { ActivityHistory } from './ActivityHistory';
 import { Activity, Host } from './BuildDashboard';
 import type { DesktopCommand, Job, Verified } from './services/desktop';
@@ -163,7 +165,8 @@ export function OperationsPanel({ operations, language, cancel, show, reopen, bu
   </section>;
 }
 
-export function ImagePanel({ language, image, choose, verify, imager, launched, folder, report, saved, cache, recorded }: {
+export function ImagePanel({ language, image, choose, verify, imager, launched, folder, report, saved, cache, recorded, usb }: {
+  usb?: LifecycleProps;
   language: Language; image: Verified | null; choose(): void; verify(): void; imager(trusted?: string): void; recorded: boolean;
   launched: boolean; folder(): void; report(): void; saved: string; cache?(): void;
 }) {
@@ -206,6 +209,10 @@ export function ImagePanel({ language, image, choose, verify, imager, launched, 
       </button>}
       <p className="subtle">{l('Pour gérer les caches, inspectez le projet d’origine et approuvez sa révision. Le manifeste ne vaut pas autorisation.',
         'To manage caches, inspect the source project and approve its revision. A manifest is not consent.')}</p>
+      {usb && image && item.builder === 'nix' && item.profile_kind === 'installer'
+        && item.architecture === 'x86_64' && item.encoding === 'raw'
+        && item.target_attribute === 'packages.x86_64-linux.installer' && location.image_path.endsWith('.iso')
+        && <UsbWriter {...usb} image={image} recorded={recorded} key={item.sha256} />}
       {item.builder === 'nix' && item.profile_kind === 'sd_card' && item.architecture === 'aarch64' && <>
         <p>{t('imagerHelp')}</p>
         {!recorded && <label className="field">{l('Image absente de l’historique local. Saisissez une empreinte SHA-256 connue d’une source indépendante, sans recopier celle affichée ici.',
