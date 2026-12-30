@@ -506,7 +506,9 @@ fn demo(output: &Path) -> Result<DemoOutput> {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        Commands::Doctor { output } => print_json(&nixflash_core::doctor::checks(output.as_deref())),
+        Commands::Doctor { output } => {
+            print_json(&nixflash_core::doctor::checks(output.as_deref()))
+        }
         Commands::Lifecycle { area, action } => {
             use std::io::Read;
             let mut input = Vec::new();
