@@ -450,8 +450,9 @@ mod tests {
         assert!(!report.contains("private") && !report.contains(home.path().to_str().unwrap()));
         let mut changed = manifest.clone();
         changed["profile_name"] = json!("replaced");
-        fs::write(file, changed.to_string()).unwrap();
+        fs::write(&file, changed.to_string()).unwrap();
         assert!(dispatch("verify", args.clone()).is_err());
+        fs::write(&file, manifest.to_string()).unwrap();
         let duplicate = file.with_extension("iso");
         fs::write(&duplicate, b"ambiguous").unwrap();
         assert!(dispatch("verify", args.clone()).is_err());

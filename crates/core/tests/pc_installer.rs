@@ -2,9 +2,9 @@
 #![cfg(target_os = "linux")]
 
 use nixflash_core::{
-    export_image, inspect_project, monitor::BuildMonitor, verify_export, Architecture, BuildRequest,
-    BuilderKind, BuiltImage, Consent, CoreError, ImageBuilder, ImageEncoding, NixBuilder, Profile,
-    ProfileKind,
+    export_image, inspect_project, monitor::BuildMonitor, verify_export, Architecture,
+    BuildRequest, BuilderKind, BuiltImage, Consent, CoreError, ImageBuilder, ImageEncoding,
+    NixBuilder, Profile, ProfileKind,
 };
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};
@@ -127,7 +127,10 @@ fn rejects_broken_layout_before_publication() {
         let mut bytes = hybrid();
         bytes[offset] ^= 0xff;
         fs::write(&built.path, bytes).unwrap();
-        assert!(export_image(&built, out.path(), &cancel).is_err(), "{offset}");
+        assert!(
+            export_image(&built, out.path(), &cancel).is_err(),
+            "{offset}"
+        );
     }
     fs::write(&built.path, hybrid()).unwrap();
     built.profile.encoding = ImageEncoding::Zstd;

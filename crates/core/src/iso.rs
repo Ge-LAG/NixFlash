@@ -168,9 +168,7 @@ fn inspect(file: &File) -> Option<()> {
         .chunks_exact(16)
         .find(|p| p[4] == 0xef && dword(p, 8) == start)?;
     let sectors = dword(partition, 12);
-    if start < 18 * (BLOCK / SECTOR)
-        || sectors < word(efi, 6)
-        || (start + sectors) * SECTOR > size
+    if start < 18 * (BLOCK / SECTOR) || sectors < word(efi, 6) || (start + sectors) * SECTOR > size
     {
         return None;
     }

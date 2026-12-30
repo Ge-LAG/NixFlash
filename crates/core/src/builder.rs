@@ -485,9 +485,11 @@ impl NixBuilder {
         };
         let (workspace, _) = self.prepare(request, cancel)?;
         let mut command = self.build_command(&workspace, false);
-        command
-            .args(["--dry-run", "--no-link"])
-            .args(["--option", "allow-import-from-derivation", "false"]);
+        command.args(["--dry-run", "--no-link"]).args([
+            "--option",
+            "allow-import-from-derivation",
+            "false",
+        ]);
         if let Some(target) = system {
             command.arg(format!("path:.#{target}"));
         }

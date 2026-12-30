@@ -246,9 +246,9 @@ def consume(req):
     path = state_dir() / "plan.json"
     plan = images.read_json(path, {})
     require(plan and req.get("token") == cache.digest(cache.encode(plan)), "usb_expired")
+    path.unlink()
     require(set(req) == {"area", "action", "token", "confirm"}
             and req["confirm"] == "USB " + req["token"][:8].upper(), "usb_confirmation")
-    path.unlink()
     live(plan)
     return plan
 
@@ -280,6 +280,8 @@ def copy_readback(source, fd, src, update):
 
 def write(bus, req):
     plan = consume(req)
+    if bus is None:
+        bus = UDisks()
     src = plan["source"]
     file = Path(src["file"])
     require(source_info(file, src["sha256"]) == src)
@@ -325,12 +327,12 @@ def handle(req):
     if req["action"] == "progress":
         value = images.read_json(state_dir() / "progress.json", {})
         return value if value and req.get("token") == value["token"] else {}
+    if req["action"] == "write":
+        return write(None, req)
     bus = UDisks()
     if req["action"] == "list":
         targets, blocked = inventory(bus)
         return dict(drives=[public(t) for t in targets], blocked=blocked)
     if req["action"] == "preview":
         return preview(bus, req)
-    if req["action"] == "write":
-        return write(bus, req)
     raise cache.Refused("usb_invalid")
