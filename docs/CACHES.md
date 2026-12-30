@@ -8,14 +8,18 @@ After building a first image, keep the `.img` file and its associated `.json` ma
 
 ## From the desktop
 
-From the NixFlash clone on NixOS, run `bash scripts/desktop.sh` without sudo. The first launch retrieves the tools, installs dependencies and compiles the desktop application. Subsequent launches reuse npm dependencies if the dependency files and Node version are identical. Cargo retains its results in the usual build directory. The web demonstration is isolated from the store.
+After you [install NixFlash](INSTALL.md), start **NixFlash** from the applications menu or run `nixflash` as your regular user. The web demonstration stays isolated from the store. Developers working from a checkout can still use `bash scripts/desktop.sh`.
 
 1. Enter the absolute path of the system's Git clone. Inspect the clean project, then verify and accept the revision. Open **Project caches** (Caches du projet).
-2. Under **Systems** (Systèmes), choose **Export manifest** (Manifeste d’un export) for an earlier image. Enter the absolute path of the JSON file next to the image, then select **Read manifest** (Lire le manifeste). Compare the profile, revision and lock with the expected sources. This step verifies metadata consistency with Git. It does not read the image bytes and does not guarantee that the code is trustworthy.
+2. **Systems** (Systèmes) shows saved versions first. For an empty project the lookup is already open. Otherwise expand **Find a previous build** (Retrouver une compilation). Choose **Export manifest** (Manifeste d’un export) for an earlier image. Enter the absolute path of the JSON file next to the image, then select **Read manifest** (Lire le manifeste). Compare the profile, revision and lock with the expected sources. This step verifies metadata consistency with Git. It does not read the image bytes and does not guarantee that the code is trustworthy.
 3. For a known and approved revision, authorize its evaluation. The **Current profile** (Profil actuel) option can also verify the current commit directly. NixFlash evaluates the system offline, without switching branches or launching the image build.
 4. If the system is present, check its path, volume and number of components. Choose **Protect this system** (Protéger ce système), confirm and refresh. The row should indicate **Protected** (Protégé). NixFlash verifies that Nix recognizes its link as a garbage-collection root.
-5. For an independent copy, select **Create an archive** (Créer une archive) on the protected row. Let the application finish compression, encryption and read-back. **Immediately back up the complete key separately.**
+5. Select **Create an archive** (Créer une archive) on a protected row. The optional folder picker adds a second copy, for example to an external drive or a synchronized folder. A local archive is always created first. Only the encrypted `.nfc` goes to the selected destination. Allow compression, encryption and read-back to finish. **Immediately back up the complete key separately.**
 6. Under **Archives**, select an archive or paste the absolute path of an external local copy. Select **Verify archive** (Vérifier l’archive) before confirming **Restore system** (Restaurer le système). Restoration checks the fingerprint again, imports missing components if necessary, compares the inventory and reinstates protection. It changes neither the active system nor the SD card.
+
+The archive list shows the encrypted file size and, where the system size is known, the ratio of encrypted bytes to logical NAR bytes. A smaller percentage means a smaller file relative to the closure. It includes metadata, encryption and signatures. Failure of an additional copy preserves the verified local archive. Treat a partial external file as unusable and retry to a new name. The manager never replaces an existing backup.
+
+The activity panel reports the current stage and, where available, a count of files or bytes processed within that stage. Nix compression and imports can take time without reporting a count. Keep the manager open until it reports the outcome. Refresh the catalogue after any interruption. Never assume that closing an interrupted window released a root or completed an archive.
 
 <a id="lire-les-mesures"></a>
 
@@ -24,13 +28,32 @@ From the NixFlash clone on NixOS, run `bash scripts/desktop.sh` without sudo. Th
 | Display | Interpretation |
 | --- | --- |
 | Logical volume | Sum of NAR sizes of paths present, counting each path only once in the project |
-| Shared | Portion of this entry's volume also referenced by another registered entry for this clone |
+| Shared per entry | Portion of this entry's volume also referenced by another available entry for this clone |
+| Shared for the project | Sum of NAR bytes for paths referenced by at least two available entries, counting each path once |
+| Exclusive | NAR bytes belonging to only one available entry in this project |
 | Free space | Available space on the filesystem of `/nix/store` |
 | Archive size | Actual size of the encrypted file, distinct from the logical volume |
 | Present without manager protection | Another Nix root may still retain the system |
 | Absent | The system path is missing. Some dependencies may remain |
 
 Nix keeps its objects in a shared store. The catalogue is indexed by the clone's canonical path. Moving a clone or selecting another one opens a separate catalogue. Figures cover the registered versions. They do not predict the space gained after garbage collection, particularly with Btrfs, hard links, other profiles and other projects. Two self-contained archives can contain the same components.
+
+**Storage** (Stockage) shows a chart and a keyboard-scrollable table. For each distinct path, the worker checks that all measurements agree on its NAR size. A project with 4 GiB shared by three versions plus exclusive sizes of 1, 2 and 3 GiB occupies 10 GiB of logical NAR volume. If only two versions share another path, it contributes to the same shared segment. An unavailable version contributes no observation. Its size remains unknown. Timeline bars show today's measurements in catalogue registration order, using the entry file modification time as the registration date. They do not reconstruct past disk usage.
+
+**Compare** (Comparer) takes a baseline A and a target B of the same profile. Both must still be measurable. Commit and lock digests identify the versions. A changed lock is highlighted. The comparison calculates the following sets from fresh inventory, independently of any third version.
+
+| Indicator | Definition |
+| --- | --- |
+| Common | Paths in both A and B |
+| Added | Paths in B absent from A |
+| Removed | Paths in A absent from B |
+| Logical difference | NAR bytes in B minus NAR bytes in A |
+| Reusable volume | NAR bytes common to A and B, also shown as a percentage of all NAR bytes in B |
+| Shared path count ratio | 100 × common path count divided by path count in B |
+
+A zero denominator yields an unknown percentage. Neither ratio estimates build time saved, transfer size or physical space reclaimed. Expand a group to review its paths. To assess a future revision, use the separate [build preview](PI.md#reconstruction) after reviewing and accepting its sources.
+
+The latest local encrypted archive size comes from the catalogue. Image size and elapsed time come from the most recent matching successful export in local job history, keyed by canonical clone, profile, revision and lock. An image may have moved after export. Free space for its filesystem is shown only when the file is still available at the recorded location with the expected size. This check is separate from verifying its SHA-256. Older exports without a matching job leave these figures unknown.
 
 **Removing protection** (Retirer la protection) requires entering the first eight characters of the cache identifier. Only the link created by the manager disappears. Roots from [incremental](PI.md#reconstruction) exports, NixOS generations and protection for other projects remain independent. This action starts no garbage collection, removes no archive and does not delete the image. A version still present can be protected again.
 
@@ -57,11 +80,17 @@ Catalogues, links and local archives are stored under `~/.local/share/nixflash/c
 
 On another workstation, retrieve the clone with the original commit and restore the key to its location before the first archive operation. The key directory must be private (0700), the file must belong to the account (0600), and it must not be a symbolic link. Avoid overwriting an existing key. If the local identity differs, use a separate dedicated account. Verify and then restore from the external path. Only use archives from trusted sources.
 
+### Recover a missing private key
+
+In **Archives**, check the key status. Choose your own separately saved key with the native file chooser. It must be a regular file owned by you and accessible only to you, without symbolic links or hard links. Select **Check backup key**. The worker checks the age identity and compares the complete file with the local `key-id`. On a new account without a marker, also select one of your trusted archives. The worker uses a temporary private key copy to authenticate, decrypt and verify it against the project before allowing installation. This can take as long as a full verification.
+
+Review the paths and confirm **Restore my key**. The worker rechecks the proof and exclusively publishes the key. It never replaces an existing key. Changing the selection invalidates the check. A mismatched marker or damaged backup requires another backup. Avoid starting a new key store while trying to recover the existing one.
+
 <a id="commandes-équivalentes"></a>
 
 ## Equivalent commands
 
-From the NixFlash clone, on Linux with Git and Nix. The launcher uses Python 3.11 or newer and age for archives. If they are missing, it requests them from the host's nixpkgs registry, which may require a download. Do not use sudo for NixFlash. The clone and files must be specified using absolute paths. Each operation produces JSON. Run the commands separately and stop at the first error.
+The installed command is `nixflash cache ACTION --project ABSOLUTE_CLONE` and accepts the same arguments as `bash scripts/cache.sh`. The development launcher uses Python 3.11 or newer and age for archives. If they are missing, it requests them from the host's nixpkgs registry, which may require a download. Do not use sudo for NixFlash. The clone and files must be specified using absolute paths. Each operation produces JSON. Run the commands separately and stop at the first error.
 
 <a id="identifier-une-ancienne-version"></a>
 
@@ -91,6 +120,8 @@ nixflash_cache list
 
 With an already known, checked revision, the other method is to run `nixflash_cache probe --profile pi5 --revision "$REV"` followed by `nixflash_cache protect --profile pi5 --revision "$REV"`, with the complete Git SHA in `REV`. Without `--revision`, NixFlash uses the clone's latest commit. Uncommitted changes are not evaluated.
 
+Compare two full identifiers from `entries[].id` with `nixflash_cache compare --id "$BASELINE" --target "$TARGET"`. The JSON includes paths and counts for each set. Keep this output local.
+
 <a id="sauvegarder-et-vérifier"></a>
 
 ### Back up and verify
@@ -100,12 +131,14 @@ read -r -p "Identifiant complet de la version protégée (entries[].id) : " ID
 nixflash_cache archive --id "$ID"
 ```
 
-Back up the key separately. Use the file indicated by `created` or the file from a retrieved copy.
+Use `--destination "$FOLDER"` on the archive command for an additional copy. Check `copied` or `copy_failed` separately from `created`. Back up the key separately. Use the file indicated by `created` or the file from a retrieved copy.
 
 ```bash
 read -r -p "Chemin absolu de l’archive .nfc : " ARCHIVE
 nixflash_cache verify --file "$ARCHIVE"
 ```
+
+To recover a backup key first, use `nixflash_cache check_key --file "$BACKUP" --target "$ARCHIVE"` and copy the returned `key_proof` into `KEY_PROOF`. Repeat the input paths with `nixflash_cache restore_key --file "$BACKUP" --target "$ARCHIVE" --confirm "$KEY_PROOF"`. The archive is required only when no local marker exists. Keep the proof private.
 
 <a id="restaurer-après-vérification"></a>
 
@@ -122,7 +155,11 @@ nixflash_cache restore --file "$ARCHIVE" --confirm "$PREUVE"
 
 ### Import on a multi-user installation
 
-If the Nix daemon refuses the temporary signing key, add no permanent key and disable no signature check. For an archive that you produced and verified yourself, prepare a temporary decrypted local copy.
+First use ordinary **Restore system**. If Nix reports a signature refusal, **Authorize this import only** becomes available. Only proceed for an archive you created and trust. This decision authorizes importing software with the archive's signing identity. Recheck the archive path, SHA-256 and Git revision before accepting the separate confirmation.
+
+The equivalent CLI action is `nixflash_cache restore_admin --file "$ARCHIVE" --confirm "$PREUVE"`. It authenticates and verifies the archive again and first retries the ordinary import. Only another signature refusal can reach the system authorization prompt. The system must provide an active graphical polkit agent, a system `pkexec` and an administrator-controlled Nix binary. Only a fixed offline `nix copy` runs under that authorization with required signatures, the temporary public key, the verified private cache directory and the exact store output. The desktop and archive worker stay unprivileged. No key is installed permanently. The worker checks the resulting closure and restores protection as the regular user. If the prompt is cancelled, inspect the catalogue before another attempt. The graphical system prompt still needs qualification with the host's polkit policy.
+
+For a manual fallback on a workstation you administer, prepare a temporary decrypted local copy from an archive that you produced and verified yourself.
 
 ```bash
 nixflash_cache unpack --file "$ARCHIVE" --confirm "$PREUVE"

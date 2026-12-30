@@ -403,11 +403,11 @@ export default function CacheManager({ project, language, path, accepted, servic
           <strong>{t.key}</strong><code className="path">{catalog.key_path}</code>
           {catalog.key_state && <strong>{t.keyStates[catalog.key_state]}</strong>}
           <p className="cache-note">{t.keyHelp}</p>
-          {(catalog.key_state === 'missing' || catalog.key_state === 'new') && <section>
+          {(catalog.key_state === 'missing' || catalog.key_state === 'new' || catalog.key_state === 'recover') && <section>
             <p>{t.keyGuide}</p>
             {browse(t.key, value => { reset(); setBackup(value); })}
             {backup && <><code className="path">{backup}</code>
-              <button className="secondary" disabled={catalog.key_state === 'new' && !validArchive(file)}
+              <button className="secondary" disabled={catalog.key_state !== 'missing' && !validArchive(file)}
                 onClick={() => void run('check_key')}>{t.reviewKey}</button></>}
             {done === 'check_key' && catalog.key_proof &&
               <button className="primary" onClick={() => change('restore_key')}>{t.actions.restore_key}</button>}
