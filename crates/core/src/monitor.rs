@@ -46,16 +46,34 @@ struct Sensors {
 
 // Capture fast transitions even when export and verification both finish
 // between two samples. The worker persists them at the next observation.
+#[derive(Debug, Default)]
+struct StageLog {
+    current: Option<&'static str>,
+    pending: Vec<&'static str>,
+}
+
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Stages(Arc<Mutex<Vec<&'static str>>>);
+pub(crate) struct Stages(Arc<Mutex<StageLog>>);
 
 impl Stages {
     pub(crate) fn push(&self, phase: &'static str) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(phase);
+        let mut log = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        log.current = Some(phase);
+        log.pending.push(phase);
     }
 
-    pub(crate) fn take(&self) -> Vec<&'static str> {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    pub(crate) fn observe(&self, downloading: bool) -> Vec<&'static str> {
+        let mut log = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let current = log.current.unwrap_or("preparing");
+        let mut phases = std::mem::take(&mut log.pending);
+        // Downloading can temporarily replace a build in the activity display.
+        // On the next quiet sample, return to the same precise build stage.
+        if downloading && matches!(current, "building" | "imaging") {
+            phases.push("downloading");
+        } else if phases.is_empty() {
+            phases.push(current);
+        }
+        phases
     }
 }
 
@@ -201,6 +219,22 @@ mod tests {
         request.consent.accepted = true;
         assert!(matches!(run(&request, true), Err(CoreError::Cancelled)));
         assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn samples_resume_the_exact_stage_after_a_download() {
+        let stages = Stages::default();
+        assert_eq!(stages.observe(false), ["preparing"]);
+        stages.push("evaluating");
+        stages.push("imaging");
+        assert_eq!(stages.observe(false), ["evaluating", "imaging"]);
+        assert_eq!(stages.observe(false), ["imaging"]);
+        assert_eq!(stages.observe(true), ["downloading"]);
+        assert_eq!(stages.observe(false), ["imaging"]);
+        stages.push("exporting");
+        stages.push("verifying");
+        assert_eq!(stages.observe(true), ["exporting", "verifying"]);
+        assert_eq!(stages.observe(false), ["verifying"]);
     }
 
     #[test]

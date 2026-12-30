@@ -289,7 +289,7 @@ pub(crate) fn freeze_project(
     verify_unchanged(snapshot)
 }
 
-fn extract_blob(source: &Path, target: &Path, entry: &str) -> Result<(), CoreError> {
+fn blob_parts(entry: &str) -> Result<(&str, &str, &Path), CoreError> {
     let invalid = || {
         CoreError::InvalidProject(
             "entrée Git refusée (lien, sous-module ou chemin invalide)".into(),
@@ -315,6 +315,33 @@ fn extract_blob(source: &Path, target: &Path, entry: &str) -> Result<(), CoreErr
     {
         return Err(invalid());
     }
+    Ok((mode, oid, path))
+}
+
+/// Inspect the exact Git objects before touching the checkout. This does not
+/// evaluate the incoming flake or carry consent over to a different commit.
+pub(crate) fn validate_update(root: &Path, revision: &str) -> Result<(), CoreError> {
+    let tree = git(root, &["ls-tree", "-rz", "--full-tree", revision])?;
+    for entry in tree.split_terminator('\0') {
+        blob_parts(entry)?;
+    }
+    let blob = |name: &str| {
+        let object = format!("{revision}:{name}");
+        git(root, &["cat-file", "blob", &object])
+    };
+    let profiles = parse_profiles(&blob("nixflash.toml")?)?;
+    let lock = blob("flake.lock")?;
+    if profiles.is_empty()
+        || blob("flake.nix")?.trim().is_empty()
+        || !serde_json::from_str::<serde_json::Value>(&lock).is_ok_and(|v| v.is_object())
+    {
+        return Err(CoreError::InvalidProject("cible Git incomplète".into()));
+    }
+    Ok(())
+}
+
+fn extract_blob(source: &Path, target: &Path, entry: &str) -> Result<(), CoreError> {
+    let (mode, oid, path) = blob_parts(entry)?;
     let file = target.join(path);
     fs::create_dir_all(file.parent().ok_or_else(invalid)?)?;
     let output = fs::OpenOptions::new()

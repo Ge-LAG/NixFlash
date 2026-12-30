@@ -80,14 +80,7 @@ fn target_ok(root: &Path, revision: &str, target: &str) -> Result<(), CoreError>
         return Err(refused());
     }
     run(git_command(root).args(["merge-base", "--is-ancestor", revision, target]))?;
-    let tree = git(root, &["ls-tree", "-rz", "--full-tree", target])?;
-    if tree.split_terminator('\0').any(|entry| {
-        !(entry.starts_with("100644 blob ") || entry.starts_with("100755 blob "))
-            || entry.ends_with("\t.gitmodules")
-    }) {
-        return Err(refused());
-    }
-    Ok(())
+    crate::project::validate_update(root, target)
 }
 
 pub fn preview(path: &Path, consent: &Consent) -> Result<Preview, CoreError> {
@@ -179,6 +172,12 @@ pub fn apply(path: &Path, consent: &Consent, branch: &str, target: &str) -> Resu
     }
     target_ok(&project.root, &project.revision, target)?;
     verify_unchanged(&project)?;
+    // Two branches can share HEAD. Checking the revision alone misses a
+    // checkout during validation of the incoming tree.
+    let head = git(&project.root, &["symbolic-ref", "-q", "--short", "HEAD"])?;
+    if head.trim() != branch {
+        return Err(refused());
+    }
     run(git_command(&project.root).args([
         "-c",
         "merge.autoStash=false",
@@ -192,7 +191,7 @@ pub fn apply(path: &Path, consent: &Consent, branch: &str, target: &str) -> Resu
     if after.revision != target || current != branch {
         return Err(refused());
     }
-    Ok(())
+    crate::project::require_ready(&after)
 }
 
 #[cfg(test)]
@@ -219,6 +218,39 @@ mod tests {
         assert_eq!(current, branch);
         assert_eq!(after.revision, target.trim());
         assert!(validate_consent(&after, &consent).is_err());
+    }
+
+    #[test]
+    fn invalid_targets_leave_the_branch_index_and_checkout_unchanged() {
+        let (_temp, root) = fixture();
+        let (project, branch) = source(&root).unwrap();
+        let consent = Consent {
+            accepted: true,
+            source_revision: project.revision.clone(),
+            lock_sha256: project.lock_sha256.clone(),
+        };
+        for (name, replacement) in [
+            ("flake.nix", None),
+            ("flake.lock", None),
+            ("flake.lock", Some("malformed")),
+            ("nixflash.toml", None),
+            ("nixflash.toml", Some("invalid")),
+            ("nixflash.toml", Some("schema_version = 1\nprofiles = []")),
+        ] {
+            git(&root, &["checkout", "-q", "--detach"]).unwrap();
+            let path = root.join(name);
+            if let Some(data) = replacement {
+                std::fs::write(path, data).unwrap();
+            } else {
+                std::fs::remove_file(path).unwrap();
+            }
+            git(&root, &["commit", "-qam", "invalid target"]).unwrap();
+            let target = git(&root, &["rev-parse", "HEAD"]).unwrap();
+            git(&root, &["checkout", "-q", &branch]).unwrap();
+            assert!(apply(&root, &consent, &branch, target.trim()).is_err());
+            verify_unchanged(&project).unwrap();
+            assert_eq!(source(&root).unwrap().1, branch);
+        }
     }
 
     #[test]

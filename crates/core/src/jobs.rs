@@ -1,7 +1,7 @@
 //! A private local journal. The lock belongs to the worker, never the reader.
 //! No daemon, stale PID signalling, shell, saved consent or resumption token.
+use crate::monitor::BuildMonitor;
 use crate::{
-    monitor::{BuildMonitor, Phase},
     report_for_error, validate_consent, BuildRequest, CoreError, ExportedImage, ImageManifest,
     NixBuilder,
 };
@@ -295,22 +295,10 @@ impl Job {
             status["host"]["network_tx_bps"] = json!(tx);
         }
         self.status = Some(status);
-        let stages = monitor.stages.take();
-        if !stages.is_empty() {
-            for stage in stages {
-                self.event(stage);
-            }
-            return;
+        let downloading = sample.activity.downloading > 0 && sample.activity.building == 0;
+        for stage in monitor.stages.observe(downloading) {
+            self.event(stage);
         }
-        self.event(match sample.phase {
-            Phase::Preparing => "preparing",
-            Phase::Building if sample.activity.downloading > 0 && sample.activity.building == 0 => {
-                "downloading"
-            }
-            Phase::Building => "building",
-            Phase::Exporting => "exporting",
-            Phase::Verifying => "verifying",
-        });
     }
 }
 
