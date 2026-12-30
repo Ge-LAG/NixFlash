@@ -56,3 +56,9 @@ The desktop and CLI lifecycle dispatcher supply `area=images`. Use `action=proje
 For `remove_raw`, `remove_compressed`, `remove_folder`, `transfer` or `release_export`, submit `action=preview` with the operation and entry ID. Send `action=apply` with that same ID and operation plus the returned `token` and independently confirmed `confirm` phrase. Transfer additionally requires `accepted=true`, `revision` and `lock_sha256` from the approved version. Never persist these approvals for a future action.
 
 Run `python3 -m unittest discover -s tests -p test_images.py -v` with Python 3.11 or newer. The fixtures use fresh temporary homes. Root queries and transfers are simulated. With age and Zstandard installed, tests exercise the actual local codecs with dummy material. No result from those tests qualifies a hardware write, a real Nix root transfer or a production backup.
+
+## Retire one local component archive
+
+When a registered image has a matching managed `.nfc`, select that archive and a separate existing backup file outside the project and NixFlash data directory. Preview the operation. NixFlash authenticates the managed file, compares the full digest of the alternate file and binds the plan to both identities and the catalogue entry. It rechecks both files when you confirm. A changed, linked or missing copy prevents removal. This is a local read-back only. A second file on the same device still shares its failure risks.
+
+Use `nixflash lifecycle images archive_preview` with `project`, image `id`, managed archive `file` and alternate `copy`. Inspect the returned plan. To remove the selected local archive only, use `archive_retire` with the same fields, `token` and `confirm`. The plan expires after 15 minutes. The alternate archive, image, manifest, repository snapshots and protections remain untouched.

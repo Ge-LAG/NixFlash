@@ -140,8 +140,8 @@ function Summary({ catalog, language, select }: {
     </details>
     <details className="nf-card">
       <summary>{l('Recommandations à vérifier', 'Recommendations to review')} · {recommendations.length}</summary>
-      <p>{l('Une recommandation ne remplace ni la simulation ni votre confirmation. Les composants et les archives ne sont jamais retirés ici.',
-        'Recommendations do not replace preview or confirmation. No components or archives are removed here.')}</p>
+      <p>{l('Les recommandations ne déclenchent aucune suppression. Simulez le retrait de chaque archive et contrôlez sa copie avant de confirmer.',
+        'Recommendations never trigger deletion. Preview each archive removal and check its copy before confirming.')}</p>
       <ul className="life-list">{recommendations.map((item, index) => {
         const image = catalog.images.find(entry => entry.id === item.id);
         return <li key={index}>
@@ -160,7 +160,66 @@ function Summary({ catalog, language, select }: {
   </>;
 }
 
-function ImageDetails({ entry, project, submit, open, ...props }: LifecycleProps & {
+interface ArchivePlan {
+  file: string; copy: string; bytes: number; confirm: string; token: string;
+}
+
+function ArchiveRemoval({ entry, project, submit, plan, review, ...props }: LifecycleProps & {
+  entry: Entry; project: string; submit: Submit; plan?: ArchivePlan; review(plan?: ArchivePlan): void;
+}) {
+  const { language, run, command } = props;
+  const l = local(language);
+  const [file, setFile] = useState('');
+  const [copy, setCopy] = useState('');
+  const ready = absolute(project) && entry.archives.includes(file) && absolute(file) && file.endsWith('.nfc')
+    && absolute(copy) && copy.endsWith('.nfc') && !entry.archives.includes(copy);
+  const preview = () => run(async () => {
+    review();
+    if (!ready) return;
+    const response = await command('lifecycle', { area: 'images', action: 'archive_preview',
+      project, id: entry.id, file, copy });
+    const data = response.plan as ArchivePlan;
+    if (!data || data.file !== file || data.copy !== copy || !Number.isSafeInteger(data.bytes) || data.bytes <= 0
+        || typeof data.token !== 'string' || !data.token || typeof data.confirm !== 'string' || !data.confirm.trim()) {
+      throw new Error('image_invalid');
+    }
+    review(data);
+  });
+  const retire = () => {
+    if (!ready || !plan || plan.file !== file || plan.copy !== copy) return;
+    review();
+    submit('archive_retire', { id: entry.id, file, copy, token: plan.token, confirm: plan.confirm });
+  };
+  return <details>
+    <summary>{l('Retrait d’une archive locale .nfc', 'Local .nfc archive removal')}</summary>
+    <label className="field">{l('Archive locale à retirer', 'Local archive to remove')}
+      <select value={file} onChange={event => { review(); setFile(event.target.value); }}>
+        <option value="">{l('Choisir une archive', 'Select an archive')}</option>
+        {entry.archives.map(path => <option key={path} value={path}>{path}</option>)}
+      </select>
+    </label>
+    <PathSelector {...props} kind="file" value={copy} onChange={path => { review(); setCopy(path); }}
+      label={l('Autre copie .nfc existante', 'Existing external .nfc copy')} />
+    <button className="secondary" disabled={!ready} onClick={preview}>
+      {l('Vérifier la copie et simuler le retrait', 'Verify copy and preview removal')}
+    </button>
+    {ready && plan && plan.file === file && plan.copy === copy && <>
+      <p className="warning" role="alert">{l('Une seule archive locale sera supprimée. La seconde copie identique vient d’être relue. Aucun fournisseur distant n’a été vérifié.',
+        'One local archive will be deleted. An identical second copy was just read back. No remote provider was verified.')}</p>
+      <p>{l('Archive à supprimer', 'Archive to delete')} · {quantity(plan.bytes, language)}</p>
+      <code className="path">{file}</code>
+      <p>{l('Copie conservée', 'Retained copy')}</p>
+      <code className="path">{copy}</code>
+      <Confirmation key={plan.token} language={language} title={l('Retirer cette archive .nfc', 'Remove this .nfc archive')}
+        explanation={l('L’image, les composants Nix et leurs protections ainsi que les instantanés resteront intacts.',
+          'The image, Nix closure, protections and snapshots will remain intact.')}
+        phrase={plan.confirm} confirm={retire} dismiss={() => review()} />
+    </>}
+  </details>;
+}
+
+function ImageDetails({ entry, project, submit, open, archive, review, ...props }: LifecycleProps & {
+  archive?: ArchivePlan; review(plan?: ArchivePlan): void;
   entry: Entry; project: string; submit: Submit; open(file: string): void;
 }) {
   const { language, run, command } = props;
@@ -289,6 +348,8 @@ function ImageDetails({ entry, project, submit, open, ...props }: LifecycleProps
       <button className="primary" disabled={!absolute(folder) || !entry.present}
         onClick={() => submit('backup', { id, destination: folder })}>{l('Sauvegarder en .nfi', 'Back up as .nfi')}</button>
     </details>
+    {project && entry.archives.length > 0 && <ArchiveRemoval {...props} entry={entry} project={project}
+      submit={submit} plan={archive} review={next => { setPlan(undefined); review(next); }} />}
     <details>
       <summary>{l('Protections et nettoyage manuel', 'Protections and manual cleanup')}</summary>
       <dl>
@@ -317,7 +378,12 @@ export function ImageCatalog({ source, open, ...props }: LifecycleProps & {
   source?: string; open(file: string): void;
 }) {
   const { language, command } = props;
-  const { perform, issue } = useLifecycle(props);
+  const { perform: execute, issue } = useLifecycle(props);
+  const [archive, review] = useState<ArchivePlan>();
+  const perform: LifecycleProps['run'] = operation => {
+    review(undefined);
+    return execute(operation);
+  };
   const l = local(language);
   const [project, setProject] = useState(source ?? '');
   const [projects, setProjects] = useState<string[]>(source ? [source] : []);
@@ -370,6 +436,7 @@ export function ImageCatalog({ source, open, ...props }: LifecycleProps & {
     if (typeof data.key_proof !== 'string' || !data.key_proof) throw new Error('image_key');
     setProof(data.key_proof);
   });
+  const select = (id: string) => { review(undefined); setSelected(id); };
   const entry = catalog?.images.find(item => item.id === selected);
   const picker = { ...props, run: perform };
   return <section className="section life">
@@ -390,15 +457,16 @@ export function ImageCatalog({ source, open, ...props }: LifecycleProps & {
     {catalog && <>
       {!catalog.images.length && <p>{l('Aucune image enregistrée. Ajoutez un export ci-dessous.', 'No images recorded. Add an export below.')}</p>}
       {!!catalog.images.length && <label className="field">{l('Version à examiner', 'Version to review')}
-        <select value={selected} onChange={event => setSelected(event.target.value)}>
+        <select value={selected} onChange={event => select(event.target.value)}>
           {catalog.images.map(item => <option key={item.id} value={item.id}>
             {item.favorite ? '★ ' : ''}{item.label || item.profile} · {item.revision.slice(0, 12)} · {new Date(item.date * 1000).toLocaleString(language)}
             {item.fallback ? l(' · Secours', ' · Fallback') : ''}{item.hardware ? l(' · Testée', ' · Tested') : ''}
           </option>)}
         </select>
       </label>}
-      {entry && <ImageDetails key={generation + entry.id} {...picker} entry={entry} project={project} submit={submit} open={open} />}
-      <Summary catalog={catalog} language={language} select={setSelected} />
+      {entry && <ImageDetails key={generation + entry.id} {...picker} entry={entry} project={project} submit={submit}
+        archive={archive} review={review} open={file => { review(undefined); open(file); }} />}
+      <Summary catalog={catalog} language={language} select={select} />
       <Retention key={generation} language={language} catalog={catalog} project={project} submit={submit} />
     </>}
     <details className="nf-card">

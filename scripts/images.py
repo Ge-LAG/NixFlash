@@ -721,6 +721,56 @@ def manage(base, cat, data, row, req, policy):
     return None
 
 
+def archive_action(base, req, cat, row):
+    """Retire only a managed copy with an independently reopened identical backup."""
+    require(req.get("project") == str(cat.repo) and req["id"] == row["id"], "image_protected")
+    chosen = Path(req["file"])
+    match = re.fullmatch(r"[0-9]{1,24}-([a-f0-9]{64})\.nfc", chosen.name)
+    require(match and chosen.parent == cat.archives, "image_protected")
+    item = cat.read(match[1])
+    require(related([item], row), "image_protected")
+    local = cat.archives / chosen.name
+    st = local.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1,
+            "image_protected")
+    copy = Path(req["copy"])
+    require(copy.suffix == ".nfc" and not copy.is_relative_to(cat.repo)
+            and not copy.is_relative_to(Path.home() / ".local/share/nixflash"), "image_protected")
+    original, alternate = stamp(st), info(copy)
+    require(alternate and alternate[:2] != original[:2] and alternate[2] == original[2], "image_changed")
+    with opened(copy) as stream:
+        fingerprint = transfer_bytes(stream, limit=st.st_size)
+    # Authenticating one complete byte stream and comparing the other's full digest
+    # keeps the two reads independent without trusting names or a stale receipt.
+    verified = cat.recover("verify", str(local), "")
+    require(verified["verified"]["id"] == item["id"]
+            and hmac.compare_digest(fingerprint, verified["fingerprint"]), "image_changed")
+    require(info(copy) == alternate and stamp(local.lstat()) == original, "image_changed")
+    plan = dict(file=str(local), copy=str(copy), bytes=st.st_size, confirm="NFC-" + fingerprint[:12])
+    keyfile = base / "confirmation"
+    if not os.path.lexists(keyfile):
+        require(req["action"] == "archive_preview", "image_proof")
+        cache.publish(keyfile, secrets.token_bytes(32))
+    preview = req["action"] == "archive_preview"
+    now = int(time.time())
+    issued = str(now) if preview else req.get("token", "").partition(".")[0]
+    require(re.fullmatch(r"[0-9]{1,12}", issued) and 0 <= now - int(issued) <= 900, "image_proof")
+    witness = cache.encode(["archive_retire", issued, plan, item, row, fingerprint, original, alternate])
+    plan["token"] = issued + "." + hmac.new(cache.private_bytes(keyfile), witness, "sha256").hexdigest()
+    if preview:
+        return {"plan": plan}
+    require(req["action"] == "archive_retire" and req.get("confirm") == plan["confirm"]
+            and hmac.compare_digest(req.get("token", ""), plan["token"]), "image_confirmation")
+    fd = os.open(cat.archives, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        require(Path(f"/proc/self/fd/{fd}").resolve() == cat.archives and info(copy) == alternate
+                and stamp(os.stat(local.name, dir_fd=fd, follow_symlinks=False)) == original, "image_changed")
+        os.unlink(local.name, dir_fd=fd)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def act(base, req, cat):
     action = req["action"]
     project = req.get("project", "")
@@ -764,6 +814,9 @@ def act(base, req, cat):
         row = next((r for r in rows if r["id"] == req.get("id")), None)
         require(row, "image_missing")
         image = Path(row["image"])
+        if action in ("archive_preview", "archive_retire"):
+            response = archive_action(base, req, cat, row)
+            return response or inventory(cat, data, policy)
         if action in ("preview", "apply"):
             response = manage(base, cat, data, row, req, policy)
             if response:

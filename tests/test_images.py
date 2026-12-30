@@ -55,6 +55,35 @@ class Images(unittest.TestCase):
         args = {k: plan[k] for k in ("operation", "id", "token", "confirm")}
         return self.action("apply", **(args | extra))
 
+    def test_archive_retirement_rechecks_both_files_and_keeps_other_assets(self):
+        item = dict(profile="demo", revision="a" * 40, lock_sha256="b" * 64, id="c" * 64)
+        local = self.cat.archives / ("123-" + item["id"] + ".nfc")
+        local.write_bytes(cache.MAGIC + b"test" * 42)
+        copy = self.root / "archive.nfc"
+        copy.write_bytes(local.read_bytes())
+        opts = dict(file=str(local), copy=str(copy), id=self.id)
+        proof = dict(verified={"id": item["id"]}, fingerprint=cache.hashfile(local))
+        original = self.action("list")["images"][0]
+        with patch.object(cache.Catalog, "read", return_value=item), \
+                patch.object(cache.Catalog, "recover", return_value=proof):
+            plan = self.action("archive_preview", **opts)["plan"]
+            with self.assertRaises(cache.Refused):
+                self.action("archive_retire", **opts, confirm="wrong", token=plan["token"])
+            copy.write_bytes(b"X" * plan["bytes"])
+            with self.assertRaises(cache.Refused):
+                self.action("archive_retire", **opts, confirm=plan["confirm"], token=plan["token"])
+            copy.write_bytes(local.read_bytes())
+            os.utime(copy, (123456, 123456))
+            with self.assertRaises(cache.Refused):
+                self.action("archive_retire", **opts, confirm=plan["confirm"], token=plan["token"])
+            plan = self.action("archive_preview", **opts)["plan"]
+            result = self.action("archive_retire", **opts, confirm=plan["confirm"], token=plan["token"])
+        self.assertFalse(local.exists())
+        self.assertTrue(copy.exists())
+        self.assertEqual(self.image.read_bytes(), self.data)
+        self.assertEqual(self.sidecar.read_bytes(), self.raw)
+        self.assertEqual(result["images"][0]["protection"], original["protection"])
+
     def test_strict_preview_token_and_independent_image_removal(self):
         witness = self.cat.directory / "fixture"
         witness.write_bytes(b"untouched")

@@ -12,6 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import cache
+import images
 import vault
 import storage
 from unittest.mock import patch
@@ -155,6 +156,17 @@ with tempfile.TemporaryDirectory() as work:
     refused(call, "import", file=str(archive), confirm="f" * 64)
     migrated = call("import", file=str(archive), confirm=proof)["saved"]
     assert migrated != first and archive.is_file()
+    if not DAEMON:
+        managed = catalog.archives / ("123-" + entries[0] + ".nfc")
+        shutil.copyfile(archive, managed)
+        base = cache.private(home / ".local/share/nixflash/images-v1")
+        row = dict(catalog.read(entries[0]))
+        req = dict(project=str(repo), file=str(managed), copy=str(archive), id=row["id"])
+        plan = images.archive_action(base, dict(req, action="archive_preview"), catalog, row)["plan"]
+        images.archive_action(base, dict(req, action="archive_retire", token=plan["token"],
+                                          confirm=plan["confirm"]), catalog, row)
+        assert not managed.exists() and archive.exists() and catalog.protected(row)
+        print("Retired a managed archive only after authenticated external read-back.", flush=True)
     refused(call, "restore", snapshot=third, confirm=first)
     assert call("verify", snapshot=migrated)["verified"] == migrated
     print("Verified complete snapshots, optional sources and independent .nfc migration.", flush=True)

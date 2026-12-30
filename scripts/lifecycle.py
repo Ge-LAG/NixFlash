@@ -14,7 +14,7 @@ import time
 # paths, object identities, private keys or subprocess diagnostics.
 ACTIONS = {
     "images": {"register", "verify", "update", "copy", "compress", "decompress", "backup",
-               "restore", "restore_key", "policy", "policy_reset", "apply"},
+               "restore", "restore_key", "policy", "policy_reset", "apply", "archive_preview", "archive_retire"},
     "storage": {"add", "copy", "verify", "detach", "queue", "undo", "purge", "resume",
                 "finish_backup", "plan", "estimate"},
     "vault": {"init", "save", "import", "verify", "restore", "restore_admin", "export",
