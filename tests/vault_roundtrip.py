@@ -183,18 +183,54 @@ with tempfile.TemporaryDirectory() as work:
     assert first in {row["id"] for row in index["snapshots"]}
     assert index["reindexed"] >= 3
     if not DAEMON:
-        # Only the single synthetic output, never a global collection.
-        path = Path(systems[2])
-        assert path.parent == Path("/nix/store") and path.name.endswith("-nixflash-vault-example")
-        catalog.release(catalog.read(entries[2]), entries[2][:8])
-        cache.run("nix-store", "--delete", str(path))
-        assert not path.exists()
+        # Only this test's known, guarded synthetic outputs. No global collection.
+        paths = {p for system_path in systems for p in cache.measure(system_path)}
+        shared = paths - set(systems)
+        assert len(paths) == 6 and len(shared) == 3
+        assert all(Path(p).parent == Path("/nix/store") for p in paths)
+        assert all(Path(p).name.endswith("-nixflash-vault-example") for p in systems)
+        assert {Path(p).name[33:] for p in shared} == {
+            "nixflash-vault-base", "nixflash-vault-tools", "nixflash-vault-drivers"}
+        for identifier in entries:
+            catalog.release(catalog.read(identifier), identifier[:8])
+        for path in [*systems, *sorted(shared)]:
+            cache.run("nix-store", "--delete", path)
+        assert not any(Path(p).exists() for p in paths)
+        print("All six fixture paths are absent in the disposable store.", flush=True)
+        with patch.object(cache.Catalog, "pin", side_effect=InterruptedError):
+            try:
+                vault.handle(dict(no_clone, action="restore", snapshot=third, confirm=third))
+            except InterruptedError:
+                pass
+            else:
+                raise AssertionError("Expected interrupted registration after import")
+        assert Path(systems[2]).exists()
+        print("Interrupted restoration after import, before registering the new root.", flush=True)
     restored = vault.handle(dict(no_clone, action="restore", snapshot=third, confirm=third))
     assert restored["restored"] == third
     assert (Path(systems[2]) / "value").read_text().endswith("three")
+    if not DAEMON:
+        assert vault.handle(dict(no_clone, action="restore", snapshot=first, confirm=first))["restored"] == first
+        mirror_repo = vault.Vault(Path(mirror["path"]))
+        middle, = [k for k, item in mirror_repo.inventory().items() if item["entry"]["id"] == entries[1]]
+        restored_middle = vault.handle(dict(repository=mirror["path"], action="restore",
+                                            snapshot=middle, confirm=middle))
+        assert restored_middle["restored"] == middle
+        assert all(Path(p).exists() for p in paths)
+        for version, path in zip(("one", "two", "three"), systems):
+            assert (Path(path) / "value").read_text().endswith(version)
+        print("Independent versions restored in reverse and mixed order including the replica.", flush=True)
     print("Reinstalled key and verified restoration independently of clone and previous catalogue.", flush=True)
     pack = next(file for file in (vault_path / "data").rglob("*") if file.is_file())
     assert not pack.is_symlink() and pack.resolve().is_relative_to(vault_path / "data")
+    # Move one pack away briefly. No simulation of a missing file permits a prune.
+    missing = home / "missing-pack"
+    pack.rename(missing)
+    try:
+        refused(vault.handle, dict(no_clone, action="reindex"))
+    finally:
+        missing.rename(pack)
+    print("Rejected missing pack.", flush=True)
     pack.chmod(0o600)
     with pack.open("r+b") as output:
         first_byte = output.read(1)
