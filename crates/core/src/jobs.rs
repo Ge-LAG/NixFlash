@@ -1,7 +1,7 @@
 //! A private local journal. The lock belongs to the worker, never the reader.
 //! No daemon, stale PID signalling, shell, saved consent or resumption token.
 use crate::{
-    monitor::{BuildMonitor, BuildStatus, Phase},
+    monitor::{BuildMonitor, Phase},
     report_for_error, validate_consent, BuildRequest, CoreError, ExportedImage, ImageManifest,
     NixBuilder,
 };
@@ -138,7 +138,25 @@ impl Registry {
             return Err(invalid());
         }
         let job: Job = serde_json::from_reader(file.take(LIMIT))?;
-        if job.id != id {
+        if job.id != id
+            || !job.path.is_absolute()
+            || !crate::project::valid_revision(&job.revision)
+            || job.lock_sha256.len() != 64
+            || !job.lock_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            || job.events.len() > 256
+            || job.events.iter().any(|entry| {
+                entry["phase"].as_str().is_none() || entry["elapsed"].as_u64().is_none()
+            })
+            || !matches!(
+                job.state.as_str(),
+                "running" | "succeeded" | "failed" | "cancelled" | "interrupted"
+            )
+            || job.manifest.as_ref().is_some_and(|m| {
+                m.source_revision != job.revision
+                    || m.lock_sha256 != job.lock_sha256
+                    || m.profile_id != job.profile
+            })
+        {
             return Err(invalid());
         }
         Ok(job)
@@ -268,7 +286,8 @@ impl Job {
             .push(json!({"elapsed": elapsed, "phase": phase}));
     }
 
-    fn sample(&mut self, sample: &BuildStatus, destination: &Path, network: &mut Network) {
+    fn sample(&mut self, monitor: &BuildMonitor, destination: &Path, network: &mut Network) {
+        let sample = monitor.snapshot();
         let mut status = json!(sample);
         status["host"]["disk_free_bytes"] = json!(fs2::available_space(destination).ok());
         if let Some((rx, tx)) = network.rates() {
@@ -276,6 +295,13 @@ impl Job {
             status["host"]["network_tx_bps"] = json!(tx);
         }
         self.status = Some(status);
+        let stages = monitor.stages.take();
+        if !stages.is_empty() {
+            for stage in stages {
+                self.event(stage);
+            }
+            return;
+        }
         self.event(match sample.phase {
             Phase::Preparing => "preparing",
             Phase::Building if sample.activity.downloading > 0 && sample.activity.building == 0 => {
@@ -378,7 +404,7 @@ impl Worker {
                     if open(path, false).is_ok() {
                         cancellation.store(true, Ordering::Release);
                     }
-                    worker.job.sample(&monitor.snapshot(), destination, net);
+                    worker.job.sample(monitor, destination, net);
                     if let Err(e) = worker.registry.save(&worker.job) {
                         cancellation.store(true, Ordering::Release);
                         return Err(e);
@@ -396,8 +422,7 @@ impl Worker {
             poll.join().map_err(|_| invalid())??;
             result
         });
-        self.job
-            .sample(&monitor.snapshot(), destination, &mut network);
+        self.job.sample(monitor, destination, &mut network);
         match &result {
             Ok(image) => {
                 let root = destination.join(format!("gc-{}/system", self.job.profile));
@@ -421,7 +446,10 @@ impl Worker {
                 self.job.state = "succeeded".into();
             }
             Err(error) => {
-                self.job.error = Some(report_for_error(error).code);
+                self.job.error = Some(match error {
+                    CoreError::Io(e) if e.raw_os_error() == Some(28) => "no_space".into(),
+                    _ => report_for_error(error).code,
+                });
                 self.job.state = if matches!(error, CoreError::Cancelled) {
                     "cancelled".into()
                 } else {

@@ -18,7 +18,7 @@ fn refused() -> CoreError {
 }
 
 pub fn source(path: &Path) -> Result<(ProjectSnapshot, String), CoreError> {
-    if !path.symlink_metadata()?.is_dir() {
+    if !path.is_absolute() || !path.symlink_metadata()?.is_dir() {
         return Err(refused());
     }
     let path = path.canonicalize()?;
@@ -199,6 +199,27 @@ pub fn apply(path: &Path, consent: &Consent, branch: &str, target: &str) -> Resu
 mod tests {
     use super::*;
     use crate::project::tests::fixture;
+
+    #[test]
+    fn fast_forward_is_pinned_and_invalidates_the_reviewed_revision() {
+        let (_temp, root) = fixture();
+        let (project, branch) = source(&root).unwrap();
+        let consent = Consent {
+            accepted: true,
+            source_revision: project.revision.clone(),
+            lock_sha256: project.lock_sha256,
+        };
+        git(&root, &["checkout", "-q", "-b", "fixture-new"]).unwrap();
+        std::fs::write(root.join("flake.lock"), "{ }").unwrap();
+        git(&root, &["commit", "-qam", "fixture"]).unwrap();
+        let target = git(&root, &["rev-parse", "HEAD"]).unwrap();
+        git(&root, &["checkout", "-q", &branch]).unwrap();
+        apply(&root, &consent, &branch, target.trim()).unwrap();
+        let (after, current) = source(&root).unwrap();
+        assert_eq!(current, branch);
+        assert_eq!(after.revision, target.trim());
+        assert!(validate_consent(&after, &consent).is_err());
+    }
 
     #[test]
     fn local_inspection_and_update_refusals_never_contact_a_remote() {

@@ -324,6 +324,10 @@ fn verified(action: &str, args: &Value) -> Result<Value> {
     }
 }
 
+// Only the matching window process can use a preview, once. Never persist
+// approval in the project, in WebView storage or in the job history.
+static GIT_PREVIEW: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+
 pub fn dispatch(action: &str, args: Value) -> Result<Value> {
     match action {
         "locale" => Ok(json!(["LC_ALL", "LC_MESSAGES", "LANG"]
@@ -357,7 +361,28 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
                 .map_err(problem)?;
             let git_error = |_| "git_failed".to_owned();
             if action == "git_preview" {
-                return Ok(json!(update::preview(path, &accepted).map_err(git_error)?));
+                *GIT_PREVIEW.lock().map_err(|_| invalid())? = None;
+                let review = update::preview(path, &accepted).map_err(git_error)?;
+                *GIT_PREVIEW.lock().map_err(|_| invalid())? = Some(json!([
+                    path,
+                    accepted.source_revision,
+                    accepted.lock_sha256,
+                    review.branch,
+                    review.target
+                ]));
+                return Ok(json!(review));
+            }
+            let reviewed = GIT_PREVIEW.lock().map_err(|_| invalid())?.take();
+            if reviewed
+                != Some(json!([
+                    path,
+                    accepted.source_revision,
+                    accepted.lock_sha256,
+                    field(&args, "branch")?,
+                    field(&args, "target")?
+                ]))
+            {
+                return Err("consent_required".into());
             }
             update::apply(
                 path,
@@ -383,5 +408,46 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
         }
         "verify" | "report" | "imager" => verified(action, &args),
         _ => Err(invalid()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reopening_rechecks_bytes_and_keeps_paths_out_of_the_report() {
+        let home = tempfile::tempdir().unwrap();
+        let image = home.path().canonicalize().unwrap().join("private.img");
+        fs::write(&image, b"synthetic data").unwrap();
+        let (bytes, hash) = nixflash_core::hash_raw_file(&image).unwrap();
+        let manifest = json!({
+            "format_version": 1, "profile_id": "private", "profile_name": "private",
+            "profile_kind": "sd_card", "architecture": "aarch64", "encoding": "raw",
+            "target_attribute": "packages.aarch64-linux.private",
+            "source_revision": "a".repeat(40), "lock_sha256": "b".repeat(64),
+            "builder": "synthetic", "nix_version": null, "size_bytes": bytes, "sha256": hash
+        });
+        let file = image.with_extension("json");
+        fs::write(&file, manifest.to_string()).unwrap();
+        let args = json!({"file": file, "expected": manifest});
+        assert_eq!(dispatch("verify", args.clone()).unwrap()["manifest"], manifest);
+        let location = dispatch("report", args.clone()).unwrap();
+        let report = fs::read_to_string(location.as_str().unwrap()).unwrap();
+        assert!(!report.contains("private") && !report.contains(home.path().to_str().unwrap()));
+        let mut changed = manifest.clone();
+        changed["profile_name"] = json!("replaced");
+        fs::write(file, changed.to_string()).unwrap();
+        assert!(dispatch("verify", args.clone()).is_err());
+        fs::write(image, b"changed").unwrap();
+        assert!(dispatch("report", args).is_err());
+    }
+
+    #[test]
+    fn reject_invalid_desktop_requests_before_running_external_tools() {
+        assert!(dispatch("shell", json!({})).is_err());
+        assert!(dispatch("source", json!({"path": "."})).is_err());
+        assert!(dispatch("verify", json!({"file": "/dev/null"})).is_err());
+        assert!(consent(&json!({"accepted": true})).is_err());
     }
 }

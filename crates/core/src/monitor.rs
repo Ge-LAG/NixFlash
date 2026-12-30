@@ -44,8 +44,24 @@ struct Sensors {
     profile: Option<&'static str>,
 }
 
+// Capture fast transitions even when export and verification both finish
+// between two samples. The worker persists them at the next observation.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Stages(Arc<Mutex<Vec<&'static str>>>);
+
+impl Stages {
+    pub(crate) fn push(&self, phase: &'static str) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(phase);
+    }
+
+    pub(crate) fn take(&self) -> Vec<&'static str> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+}
+
 #[derive(Debug)]
 pub struct BuildMonitor {
+    pub(crate) stages: Stages,
     start: Instant,
     phase: Mutex<Phase>,
     activity: SharedActivity,
@@ -56,6 +72,7 @@ pub struct BuildMonitor {
 impl BuildMonitor {
     pub fn new(eco: bool) -> Self {
         Self {
+            stages: Stages::default(),
             start: Instant::now(),
             phase: Mutex::new(Phase::Preparing),
             activity: SharedActivity::default(),
@@ -110,7 +127,7 @@ impl BuildMonitor {
     /// including when Nix, the export or the independent read-back fails.
     pub fn run(
         &self,
-        builder: NixBuilder,
+        mut builder: NixBuilder,
         request: &BuildRequest,
         destination: &Path,
         cancel: &AtomicBool,
@@ -127,13 +144,16 @@ impl BuildMonitor {
         } else {
             None
         };
+        builder.stages = Some(self.stages.clone());
         self.set_phase(Phase::Building);
         let built = builder
             .with_activity(Arc::clone(&self.activity))
             .build(request, cancel)?;
         self.set_phase(Phase::Exporting);
+        self.stages.push("exporting");
         let exported = export_image(&built, destination, cancel)?;
         self.set_phase(Phase::Verifying);
+        self.stages.push("verifying");
         let verified = verify_cancellable(&exported.image_path, &exported.manifest_path, cancel)?;
         if verified != exported.manifest {
             return Err(CoreError::InvalidManifest);

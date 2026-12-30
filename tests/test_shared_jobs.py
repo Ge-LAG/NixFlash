@@ -183,6 +183,9 @@ class SharedJobs(unittest.TestCase):
         self.assertEqual(len(jobs), 2)
         completed, = [job for job in jobs if job["id"] != first]
         self.assertEqual(completed["state"], "succeeded")
+        phases = [e["phase"] for e in completed["events"]]
+        self.assertIn("imaging", phases)
+        self.assertLess(phases.index("exporting"), phases.index("verifying"))
         self.assertEqual(completed["manifest"], manifest)
         self.assertEqual(completed["location"]["image_path"], str(image))
         self.invoke("cancel", completed["id"], success=False)

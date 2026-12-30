@@ -53,6 +53,7 @@ pub trait ImageBuilder: Send + Sync {
 
 #[derive(Debug, Clone)]
 pub struct NixBuilder {
+    pub(crate) stages: Option<crate::monitor::Stages>,
     program: PathBuf,
     activity: Option<SharedActivity>,
     system_root: Option<PathBuf>,
@@ -63,6 +64,7 @@ impl Default for NixBuilder {
         Self {
             program: PathBuf::from("nix"),
             activity: None,
+            stages: None,
             system_root: None,
         }
     }
@@ -73,7 +75,14 @@ impl NixBuilder {
         Self {
             program,
             activity: None,
+            stages: None,
             system_root: None,
+        }
+    }
+
+    fn stage(&self, phase: &'static str) {
+        if let Some(stages) = &self.stages {
+            stages.push(phase);
         }
     }
 
@@ -479,7 +488,9 @@ impl NixBuilder {
             .join(format!("gc-{}", request.profile.id));
         fs::create_dir(&directory)?;
         let link = directory.join("system");
+        self.stage("building");
         let json = self.realise(workspace, &target, &link, cancel)?;
+        self.stage("protecting");
         let path = single_output(&json)?;
         if !path.is_dir() || fs::read_link(link)? != path {
             return Err(CoreError::AmbiguousOutput);
@@ -491,11 +502,13 @@ impl NixBuilder {
 impl ImageBuilder for NixBuilder {
     fn build(&self, request: &BuildRequest, cancel: &AtomicBool) -> Result<BuiltImage, CoreError> {
         let (workspace, nix_version) = self.prepare(request, cancel)?;
+        self.stage("evaluating");
         let out = workspace.join("out");
         fs::create_dir(&out)?;
         if let Some(export) = &self.system_root {
             self.pin_system(request, &workspace, export, cancel)?;
         }
+        self.stage("imaging");
         let stdout = self.realise(
             &workspace,
             &request.profile.target_attribute,
