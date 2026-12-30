@@ -144,6 +144,7 @@ export function Prerequisites({ command, path, language }: {
   const labels: Record<string, string> = {
     nix: 'Nix', git: 'Git', flakes: 'Flakes', host: l('Architecture du poste', 'Host architecture'),
     arm64: 'ARM64', builders: l('Constructeurs Nix', 'Nix builders'), emulation: l('Émulation', 'Emulation'),
+    restic: l('Instantanés Restic', 'Restic snapshots'), python: 'Python 3',
     zstd: 'Zstandard', age: l('Chiffrement age', 'age encryption'), notifications: 'Notifications',
     disk: l('Espace libre à destination', 'Free space at destination'), imager: 'Raspberry Pi Imager', permissions: l('Droits d’accès', 'Permissions'),
     eco: l('Mode éco', 'Power saver'),

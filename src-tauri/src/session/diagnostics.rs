@@ -108,6 +108,8 @@ pub fn checks(args: &Value) -> Value {
     .is_some_and(|s| s.contains("true"));
     for (name, available) in [
         ("zstd", system_tool("zstd").is_some()),
+        ("restic", system_tool("restic").is_some()),
+        ("python", system_tool("python3").is_some()),
         (
             "age",
             system_tool("age").is_some() && system_tool("age-keygen").is_some(),
