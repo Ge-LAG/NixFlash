@@ -62,6 +62,10 @@ jobs:
       - name: Public plan
         if: ${{ !cancelled() }}
         run: python scripts/verifier_plan.py
+      - name: Install lifecycle test tools on this disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age zstd restic
       - name: Python tests
         if: ${{ !cancelled() }}
         run: python -m unittest discover -s tests -v
@@ -109,7 +113,7 @@ jobs:
 
   cache-roundtrip:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -124,7 +128,7 @@ jobs:
         if: matrix.store == 'single'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age nix-bin
+          sudo apt-get install -y --no-install-recommends age nix-bin restic zstd
           sudo mkdir -p /etc/nix
           printf '%s\n' 'sandbox = false' 'substituters =' 'build-users-group =' | sudo tee /etc/nix/nix.conf
           sudo install -d -o "$USER" -g "$(id -gn)" /nix /nix/store /nix/var /nix/var/nix
@@ -133,7 +137,7 @@ jobs:
         if: matrix.store == 'daemon'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends age nix-bin
+          sudo apt-get install -y --no-install-recommends age nix-bin restic zstd
           sudo mkdir -p /etc/nix
           sudo groupadd --system nixflash-builders
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin -g nixflash-builders -G nixflash-builders nixflash-builder
@@ -146,6 +150,10 @@ jobs:
         env:
           NIXFLASH_DISPOSABLE_STORE: ${{ matrix.store == 'single' && 'yes' || 'daemon' }}
         run: python3 -B tests/cache_roundtrip.py
+      - name: Check encrypted snapshots, replica, retention and clean restore
+        env:
+          NIXFLASH_DISPOSABLE_STORE: ${{ matrix.store == 'single' && 'yes' || 'daemon' }}
+        run: python3 -B tests/vault_roundtrip.py
 
   package:
     # Build once per pull request revision and again on the integrated branch.
