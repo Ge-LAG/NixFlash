@@ -163,7 +163,11 @@ impl Options {
         });
         if archive && result.is_ok() {
             let jobs = registry.history()?;
-            if let Some(path) = jobs.iter().find(|j| j.id == id).and_then(|j| j.archive.as_ref()) {
+            if let Some(path) = jobs
+                .iter()
+                .find(|j| j.id == id)
+                .and_then(|j| j.archive.as_ref())
+            {
                 eprintln!("Archive • {path:?}");
             } else {
                 eprintln!("Archive indisponible • image vérifiée et conservée");

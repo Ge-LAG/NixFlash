@@ -61,7 +61,11 @@ pub fn checks(args: &Value) -> Value {
         let version = short(name, &["--version"])
             .map(|s| s.trim().to_owned())
             .filter(|s| s.len() <= 128 && !s.chars().any(char::is_control));
-        add(name, if version.is_some() { "ok" } else { "blocked" }, version);
+        add(
+            name,
+            if version.is_some() { "ok" } else { "blocked" },
+            version,
+        );
     }
     let features = setting("experimental-features");
     let flakes = features.as_ref().is_some_and(|s| {
@@ -76,7 +80,11 @@ pub fn checks(args: &Value) -> Value {
     let platforms = setting("extra-platforms").unwrap_or_default();
     let native = arch == "aarch64";
     let cross = emulation && platforms.split_whitespace().any(|p| p == "aarch64-linux");
-    add("arm64", if native || cross { "ok" } else { "unknown" }, None);
+    add(
+        "arm64",
+        if native || cross { "ok" } else { "unknown" },
+        None,
+    );
     let remote = setting("builders").is_some_and(|v| {
         let value = v.trim();
         !value.is_empty() && !value.starts_with('@')
@@ -100,15 +108,24 @@ pub fn checks(args: &Value) -> Value {
     .is_some_and(|s| s.contains("true"));
     for (name, available) in [
         ("zstd", system_tool("zstd").is_some()),
-        ("age", system_tool("age").is_some() && system_tool("age-keygen").is_some()),
-        ("notifications", notifications && system_tool("notify-send").is_some()),
+        (
+            "age",
+            system_tool("age").is_some() && system_tool("age-keygen").is_some(),
+        ),
+        (
+            "notifications",
+            notifications && system_tool("notify-send").is_some(),
+        ),
         ("imager", system_tool("rpi-imager").is_some()),
         ("eco", short("powerprofilesctl", &["get"]).is_some()),
     ] {
         add(name, if available { "ok" } else { "optional" }, None);
     }
     let home = std::env::var("HOME").unwrap_or_default();
-    let output = args["path"].as_str().filter(|s| !s.is_empty()).unwrap_or(&home);
+    let output = args["path"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&home);
     let path = std::path::Path::new(output);
     let bytes = nixflash_core::jobs::free_space(path);
     let level = match bytes {
@@ -119,7 +136,9 @@ pub fn checks(args: &Value) -> Value {
     add("disk", level, bytes.map(|b| b.to_string()));
     let access = super::directory(path).is_ok()
         && tool("test").is_ok_and(|mut test| {
-            test.args(["-w", output]).status().is_ok_and(|s| s.success())
+            test.args(["-w", output])
+                .status()
+                .is_ok_and(|s| s.success())
         });
     add("permissions", if access { "ok" } else { "blocked" }, None);
     Value::Array(rows)

@@ -255,7 +255,10 @@ fn picker(args: &Value) -> Result<Value> {
 
 fn verified(action: &str, args: &Value) -> Result<Value> {
     let path = Path::new(field(args, "file")?);
-    if !matches!(path.extension().and_then(|v| v.to_str()), Some("img" | "json")) {
+    if !matches!(
+        path.extension().and_then(|v| v.to_str()),
+        Some("img" | "json")
+    ) {
         return Err(invalid());
     }
     let parent = directory(path.parent().ok_or_else(invalid)?)?;
@@ -274,7 +277,10 @@ fn verified(action: &str, args: &Value) -> Result<Value> {
                 .map_err(problem)?;
             let known = history.iter().any(|job| {
                 job.manifest.as_ref() == Some(&manifest)
-                    && job.location.as_ref().is_some_and(|loc| loc["manifest_path"] == json!(file))
+                    && job
+                        .location
+                        .as_ref()
+                        .is_some_and(|loc| loc["manifest_path"] == json!(file))
             });
             if expected.is_none() || (!known && args["trusted_sha256"] != manifest.sha256) {
                 return Err("consent_required".into());
@@ -352,8 +358,13 @@ pub fn dispatch(action: &str, args: Value) -> Result<Value> {
             if action == "git_preview" {
                 return Ok(json!(update::preview(path, &accepted).map_err(git_error)?));
             }
-            update::apply(path, &accepted, field(&args, "branch")?, field(&args, "target")?)
-                .map_err(git_error)?;
+            update::apply(
+                path,
+                &accepted,
+                field(&args, "branch")?,
+                field(&args, "target")?,
+            )
+            .map_err(git_error)?;
             Ok(Value::Null)
         }
         "open" => {

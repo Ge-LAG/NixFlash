@@ -110,7 +110,12 @@ pub fn preview(path: &Path, consent: &Consent) -> Result<Preview, CoreError> {
         .env("PATH", TOOL_PATH)
         .env("GIT_ALLOW_PROTOCOL", "ssh:https")
         .env("GIT_TERMINAL_PROMPT", "0");
-    for key in ["HOME", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"] {
+    for key in [
+        "HOME",
+        "SSH_AUTH_SOCK",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_RUNTIME_DIR",
+    ] {
         if let Some(value) = std::env::var_os(key) {
             fetch.env(key, value);
         }
@@ -167,12 +172,7 @@ pub fn preview(path: &Path, consent: &Consent) -> Result<Preview, CoreError> {
     })
 }
 
-pub fn apply(
-    path: &Path,
-    consent: &Consent,
-    branch: &str,
-    target: &str,
-) -> Result<(), CoreError> {
+pub fn apply(path: &Path, consent: &Consent, branch: &str, target: &str) -> Result<(), CoreError> {
     let (project, current) = checked(path, consent)?;
     if current != branch {
         return Err(refused());
@@ -216,6 +216,9 @@ mod tests {
         assert!(apply(&root, &consent, "wrong", &project.revision).is_err());
         std::fs::write(root.join("flake.lock"), "changed").unwrap();
         assert!(apply(&root, &consent, &branch, &project.revision).is_err());
-        assert_eq!(std::fs::read_to_string(root.join("flake.lock")).unwrap(), "changed");
+        assert_eq!(
+            std::fs::read_to_string(root.join("flake.lock")).unwrap(),
+            "changed"
+        );
     }
 }

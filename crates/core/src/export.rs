@@ -18,7 +18,16 @@ fn regular_file(path: &Path) -> Result<fs::File, CoreError> {
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(CoreError::InvalidStream("fichier régulier requis".into()));
     }
-    Ok(fs::File::open(path)?)
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let opened = file.metadata()?;
+    if !opened.is_file() || opened.dev() != metadata.dev() || opened.ino() != metadata.ino() {
+        return Err(CoreError::InvalidStream("file changed".into()));
+    }
+    Ok(file)
 }
 
 pub fn hash_raw_file(path: &Path) -> Result<(u64, String), CoreError> {
@@ -142,7 +151,11 @@ pub(crate) fn verify_cancellable(
     cancel: &AtomicBool,
 ) -> Result<ImageManifest, CoreError> {
     let manifest_file = regular_file(manifest_path)?;
-    let manifest: ImageManifest = serde_json::from_reader(manifest_file)?;
+    const MAX_MANIFEST: u64 = 1024 * 1024;
+    if manifest_file.metadata()?.len() > MAX_MANIFEST {
+        return Err(CoreError::InvalidManifest);
+    }
+    let manifest: ImageManifest = serde_json::from_reader(manifest_file.take(MAX_MANIFEST))?;
     if manifest.format_version != MANIFEST_FORMAT_VERSION {
         return Err(CoreError::InvalidManifest);
     }

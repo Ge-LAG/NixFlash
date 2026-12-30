@@ -3,7 +3,7 @@
 use crate::{Engine, EngineError, EngineResult};
 use nixflash_core::{validate_consent, Consent};
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 #[derive(Deserialize)]
@@ -20,22 +20,6 @@ pub struct CacheRequest {
     confirm: String,
     #[serde(default)]
     target: String,
-}
-
-fn python() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .filter(|dir| dir.starts_with("/nix/store"))
-        .map(|dir| dir.join("python3"))
-        .filter(|exe| {
-            exe.canonicalize()
-                .is_ok_and(|p| p.starts_with("/nix/store") && p.is_file())
-        })
-        .chain([
-            PathBuf::from("/run/current-system/sw/bin/python3"),
-            PathBuf::from("/usr/bin/python3"),
-        ])
-        .find(|exe| exe.is_file())
 }
 
 impl Engine {
@@ -65,7 +49,7 @@ impl Engine {
             }
             _ => return Err(EngineError::Input),
         }
-        let worker = python().ok_or(EngineError::Input)?;
+        let worker = nixflash_core::jobs::system_tool("python3").ok_or(EngineError::Input)?;
         let result = Command::new(worker)
             .current_dir("/")
             .env_clear()

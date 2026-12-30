@@ -22,7 +22,10 @@ pub fn run() {
         }
     }
 
-    if std::env::args_os().nth(1).is_some_and(|s| s == "--nixflash-worker") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--nixflash-worker")
+    {
         session::worker();
         return;
     }
@@ -39,10 +42,6 @@ pub fn run() {
             commands::inspect_project,
             commands::list_profiles,
             commands::cache_action,
-            commands::build_and_export,
-            commands::build_status,
-            commands::cancel_build,
-            commands::open_imager,
             commands::list_devices,
             commands::create_write_plan,
             commands::confirm_plan,

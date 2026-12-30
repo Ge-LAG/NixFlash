@@ -103,6 +103,17 @@ impl Registry {
 
     fn lock(&self) -> io::Result<File> {
         let lock = open(&self.0.join("active.lock"), true)?;
+        // A concurrent fork can briefly retain a descriptor until exec even
+        // after its original owner has closed it. Never take over a busy lease.
+        for _ in 0..4 {
+            match FileExt::try_lock_exclusive(&lock) {
+                Ok(()) => return Ok(lock),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+                Err(e) => return Err(e),
+            }
+        }
         FileExt::try_lock_exclusive(&lock)?;
         Ok(lock)
     }
@@ -168,7 +179,11 @@ impl Registry {
             return Ok(current);
         }
         match self.lock() {
-            Ok(_lease) => self.scan(true),
+            Ok(lease) => {
+                let jobs = self.scan(true);
+                FileExt::unlock(&lease)?;
+                jobs
+            }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(current),
             Err(e) => Err(e),
         }
@@ -506,6 +521,7 @@ mod tests {
         assert!(registry.0.join(format!("{id}.cancel")).exists());
         drop(first);
         assert_eq!(reader.history().unwrap()[0].state, "interrupted");
+        assert!(!registry.0.join(format!("{id}.cancel")).exists());
         let next = registry.begin(&request, &builder).unwrap();
         assert_ne!(next.current().id, id);
         assert!(reader.cancel(&id).is_err());
