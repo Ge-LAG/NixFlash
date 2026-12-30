@@ -111,14 +111,17 @@ export function HistoricalDuration({ jobs, request, language }: {
   </div>;
 }
 
-export function ForecastPanel({ forecast, language, installer }: { forecast: Forecast; language: Language; installer?: boolean }) {
+export function ForecastPanel({ forecast, language, installer, incremental }: {
+  forecast: Forecast; language: Language; installer: boolean; incremental: boolean;
+}) {
   const l = local(language);
   const number = (n: number | null) => n?.toLocaleString(language) ?? l('Inconnu', 'Unknown');
   return <section className="nf-card" role="status">
     <h3>{installer ? l('Prévision Nix pour l’ISO', 'Nix forecast for the ISO')
-      : l('Prévision Nix pour le système et l’image', 'Nix forecast for the system and image')}</h3>
+      : incremental ? l('Prévision Nix pour le système et l’image', 'Nix forecast for the system and image')
+      : l('Prévision Nix pour l’image', 'Nix forecast for the image')}</h3>
     <dl>
-      {!installer && <div><dt>{l('Sorties déjà présentes sur deux', 'Local outputs out of two')}</dt><dd>{number(forecast.local_outputs_of_two)}</dd></div>}
+      {incremental && !installer && <div><dt>{l('Sorties déjà présentes sur deux', 'Local outputs out of two')}</dt><dd>{number(forecast.local_outputs_of_two)}</dd></div>}
       <div><dt>{l('Dérivations à construire', 'Derivations to build')}</dt><dd>{number(forecast.derivations_to_build)}</dd></div>
       <div><dt>{l('Chemins à télécharger', 'Store paths to fetch')}</dt><dd>{number(forecast.paths_to_fetch)}</dd></div>
       <div><dt>{l('Volume à télécharger', 'Download size')}</dt><dd>{size(forecast.download_bytes, language)}</dd></div>
@@ -184,8 +187,8 @@ export function Help({ language }: { language: Language }) {
       'The flake.nix file defines project inputs and outputs. Evaluation runs code. Check who supplied the project.')],
     [l('Verrou', 'Lock'), l('Le fichier flake.lock fixe les versions des dépendances. Une nouvelle empreinte demande une nouvelle vérification.',
       'The flake.lock file pins dependency versions. A new digest calls for a new review.')],
-    [l('Profil', 'Profile'), l('Une cible nommée dans nixflash.toml. Vérifiez sa machine et son architecture avant la construction.',
-      'A target named in nixflash.toml. Check the machine and architecture before building.')],
+    [l('Profil', 'Profile'), l('Le fichier nixflash.toml de la révision Git sélectionnée définit les profils proposés. Vérifiez la machine et son architecture avant la construction.',
+      'The selected Git revision’s nixflash.toml defines the available profiles. Check the machine and architecture before building.')],
     [l('Dérivation', 'Derivation'), l('Une recette que Nix peut construire ou dont il peut télécharger le résultat.',
       'A recipe that Nix may build or fetch the result of.')],
     ['Cache', l('L’ensemble des composants que Nix peut réutiliser. Plusieurs versions peuvent employer le même composant.',

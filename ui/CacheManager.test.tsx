@@ -18,7 +18,11 @@ const revision = 'a'.repeat(40);
 const lock_sha256 = 'f'.repeat(64);
 const snapshot: ProjectSnapshot = {
   name: 'Fixture', revision, lock_sha256, dirty: false, has_flake: true, has_lock: true,
-  profiles: [profile, { ...profile, id: 'wrong.name', name: 'Nested' }],
+  profiles: [
+    profile, { ...profile, id: 'wrong.name', name: 'Nested' },
+    { ...profile, id: 'another-pc', name: 'Installer', kind: 'installer', architecture: 'x86_64',
+      encoding: 'raw', target_attribute: 'packages.x86_64-linux.another-pc' },
+  ],
 };
 const entry = {
   id: '10acbe82'.repeat(8), profile: 'pi5', revision, lock_sha256, present: true,

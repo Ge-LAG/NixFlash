@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type Language, translate } from './i18n';
 import { local, size } from './Workbench';
 import { UsbWriter } from './UsbWriter';
+import { isUsbInstaller } from './profiles';
 import type { LifecycleProps } from './Lifecycle';
 import { ActivityHistory } from './ActivityHistory';
 import { Activity, Host } from './BuildDashboard';
@@ -209,9 +210,7 @@ export function ImagePanel({ language, image, choose, verify, imager, launched, 
       </button>}
       <p className="subtle">{l('Pour gérer les caches, inspectez le projet d’origine et approuvez sa révision. Le manifeste ne vaut pas autorisation.',
         'To manage caches, inspect the source project and approve its revision. A manifest is not consent.')}</p>
-      {usb && image && item.builder === 'nix' && item.profile_kind === 'installer'
-        && item.architecture === 'x86_64' && item.encoding === 'raw'
-        && item.target_attribute === 'packages.x86_64-linux.installer' && location.image_path.endsWith('.iso')
+      {usb && image && item.builder === 'nix' && isUsbInstaller(item) && location.image_path.endsWith('.iso')
         && <UsbWriter {...usb} image={image} recorded={recorded} key={item.sha256} />}
       {item.builder === 'nix' && item.profile_kind === 'sd_card' && item.architecture === 'aarch64' && <>
         <p>{t('imagerHelp')}</p>

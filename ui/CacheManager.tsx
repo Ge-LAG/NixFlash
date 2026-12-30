@@ -4,6 +4,7 @@ import type { Comparison } from './CacheInsights';
 import { cacheLabels } from './cacheLabels';
 import type { Language } from './i18n';
 import type { ProjectSnapshot } from './contracts';
+import { canProtect } from './profiles';
 import type { CacheRequest, NixFlashService } from './services/types';
 import './CacheManager.css';
 
@@ -109,7 +110,7 @@ function human(bytes: number, language: Language) {
 export default function CacheManager({ project, language, path, accepted, service, selected, manifestPath, onBack, onBusy }: Props) {
   const t = cacheLabels[language];
   const size = (n: number) => human(n, language);
-  const profiles = project.profiles.filter(p => simple(p.id));
+  const profiles = project.profiles.filter(canProtect);
   const [profile, setProfile] = useState(profiles.find(p => p.id === selected)?.id ?? profiles[0]?.id ?? '');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [tab, setTab] = useState<'systems' | 'storage' | 'compare' | 'archives'>('systems');

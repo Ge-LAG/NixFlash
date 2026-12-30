@@ -1,0 +1,34 @@
+{
+  "profiles": [
+    {
+      "id": "pi5-hdmi",
+      "name": "Raspberry Pi 5 — HDMI",
+      "description": "ARM64 · carte prête à démarrer",
+      "description_en": "ARM64 · ready-to-boot card",
+      "architecture": "aarch64",
+      "kind": "sd_card",
+      "encoding": "raw",
+      "target_attribute": "packages.aarch64-linux.sd-hdmi"
+    },
+    {
+      "id": "pi5-tft",
+      "name": "Raspberry Pi 5 — TFT",
+      "description": "ARM64 · écran 3,5 pouces et tactile",
+      "description_en": "ARM64 · 3.5-inch display and touch",
+      "architecture": "aarch64",
+      "kind": "sd_card",
+      "encoding": "zstd",
+      "target_attribute": "packages.aarch64-linux.sd-tft"
+    },
+    {
+      "id": "pc-uefi-installer",
+      "name": "PC UEFI x86_64",
+      "description": "Clé d’installation UEFI x86-64",
+      "description_en": "UEFI x86-64 installer drive",
+      "architecture": "x86_64",
+      "kind": "installer",
+      "encoding": "raw",
+      "target_attribute": "packages.x86_64-linux.installer"
+    }
+  ]
+}

@@ -1,11 +1,11 @@
 import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from '../contracts';
 import type { CopyReport, Device, ExportLocation, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './types';
 
-const profiles: Profile[] = [
-  { id: 'pi5-hdmi', name: 'Raspberry Pi 5 — HDMI', description: 'ARM64 · carte prête à démarrer', architecture: 'aarch64', kind: 'sd_card', encoding: 'raw', target_attribute: 'packages.aarch64-linux.sd-hdmi' },
-  { id: 'pi5-tft', name: 'Raspberry Pi 5 — TFT', description: 'ARM64 · écran 3,5 pouces et tactile', architecture: 'aarch64', kind: 'sd_card', encoding: 'zstd', target_attribute: 'packages.aarch64-linux.sd-tft' },
-  { id: 'pc-uefi-installer', name: 'PC UEFI x86_64', description: 'Clé d’installation hors ligne', architecture: 'x86_64', kind: 'installer', encoding: 'zstd', target_attribute: 'packages.x86_64-linux.installer' },
-];
+import sample from '../fixtures/demo-project.json';
+import type { Language } from '../i18n';
+
+// Demo data stays isolated from the desktop project service.
+const profiles = sample.profiles as (Profile & { description_en: string })[];
 
 const digest = 'a'.repeat(64);
 const wait = () => new Promise(resolve => setTimeout(resolve, 40));
@@ -21,6 +21,11 @@ function device(id: string, inode: number, overrides: Partial<Device> = {}): Dev
 
 export class DemoService implements NixFlashService {
   readonly mode = 'demo' as const;
+  description(item: Profile, language: Language) {
+    const sample = profiles.find(profile => profile.id === item.id);
+    return language === 'en' && sample ? sample.description_en : item.description;
+  }
+
   private revision = '0123456789abcdef0123456789abcdef01234567';
   private lock = 'b'.repeat(64);
   private generation = 1;

@@ -34,11 +34,11 @@ const image: ImageManifest = {
 function runtime() {
   const state = {
     locale: 'fr_CA.UTF-8', project, picked: root as string | null, jobs: [] as Job[],
-    missing: false, rejectPlan: false,
+    missing: false, rejectPlan: false, verified: image,
   };
   const calls: { action: string; args: unknown }[] = [];
   vi.mocked(invoke).mockImplementation(async (name, payload) => {
-    if (name === 'list_profiles') return project.profiles;
+    if (name === 'list_profiles') return state.project.profiles;
     if (name === 'cache_action') return JSON.stringify({ entries: [] });
     if (name !== 'desktop_action') throw new Error(String(name));
     const { action, args } = payload as { action: string; args: unknown };
@@ -58,7 +58,11 @@ function runtime() {
       case 'cancel': state.jobs = [{ ...job, state: 'cancelled' }]; return null;
       case 'git_preview': return { target: 'e'.repeat(40), branch: 'main', changes: 'flake.lock | 2 +-' };
       case 'git_apply': state.project = { ...project, revision: 'e'.repeat(40) }; return null;
-      case 'verify': return { manifest: image, location: { image_path: '/out/card.img', manifest_path: '/out/card.json' } };
+      case 'verify': return {
+        manifest: state.verified,
+        location: { image_path: state.verified.profile_kind === 'installer' ? '/out/card.iso' : '/out/card.img',
+          manifest_path: '/out/card.json' },
+      };
       case 'imager': return null;
       default: throw new Error('unexpected command');
     }
@@ -228,6 +232,48 @@ describe('Local desktop workflow', () => {
     expect(button(/Suivre la construction/)).toHaveTextContent(fr);
     view.rerender(<Follow job={current} language="en" onClick={vi.fn()} />);
     expect(button(/Follow build/)).toHaveTextContent(en);
+  });
+
+  it('offers retention and both previews for a repository-defined ARM board', async () => {
+    const { mount, state, calls } = runtime();
+    state.project = { ...project, profiles: [{ ...project.profiles[0],
+      id: 'field_unit', target_attribute: 'packages.aarch64-linux.recorder' }] };
+    mount();
+    await prepare();
+    click('Prévoir la construction');
+    expect(await screen.findByText('Prévision Nix pour l’image')).toBeVisible();
+    expect(screen.queryByText('Sorties déjà présentes sur deux')).toBeNull();
+    expect(screen.getByText('nixosConfigurations.field_unit.config.system.build.toplevel')).toBeVisible();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Conserver le système/ }));
+    expect(screen.queryByText('Prévision Nix pour l’image')).toBeNull();
+    click('Prévoir la construction');
+    expect(await screen.findByText('Sorties déjà présentes sur deux')).toBeVisible();
+    expect(calls.filter(item => item.action === 'plan').map(item => item.args)).toMatchObject([
+      { profile: 'field_unit', incremental: false }, { profile: 'field_unit', incremental: true },
+    ]);
+  });
+
+  it('previews and offers USB writing for a repository-defined installer attribute', async () => {
+    const { mount, state, calls } = runtime();
+    const target_attribute = 'packages.x86_64-linux.workshop.rescue-usb';
+    state.project = { ...project, profiles: [{ ...project.profiles[0],
+      id: 'rescue', kind: 'installer', encoding: 'raw', architecture: 'x86_64', target_attribute }] };
+    mount();
+    await prepare();
+    expect(screen.queryByRole('checkbox', { name: /Conserver le système/ })).toBeNull();
+    click('Prévoir la construction');
+    expect(await screen.findByText('Prévision Nix pour l’ISO')).toBeVisible();
+    expect(screen.queryByText('Sorties déjà présentes sur deux')).toBeNull();
+    expect(calls.find(item => item.action === 'plan')?.args).toMatchObject({
+      profile: 'rescue', incremental: false, archive: false,
+    });
+    state.verified = { ...image, profile_id: 'rescue', profile_kind: 'installer',
+      encoding: 'raw', architecture: 'x86_64', target_attribute };
+    state.picked = '/out/card.json';
+    click('Images');
+    click('Ouvrir un export');
+    expect(await screen.findByRole('button', { name: 'Préparer une clé USB' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Comparer, protéger ou archiver' })).toBeNull();
   });
 
   it('previews separately, starts a shared job, follows it after reopening and targets cancellation', async () => {
