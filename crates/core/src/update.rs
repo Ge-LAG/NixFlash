@@ -83,14 +83,34 @@ fn target_ok(root: &Path, revision: &str, target: &str) -> Result<(), CoreError>
     crate::project::validate_update(root, target)
 }
 
+fn safe_remote(url: &str) -> bool {
+    if url.contains(['?', '#', '\\']) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    if let Some(remote) = url.strip_prefix("https://") {
+        return remote.split_once('/').is_some_and(|(host, path)| {
+            !host.is_empty() && !host.contains(['@', '%']) && !path.is_empty()
+        });
+    }
+    if let Some(remote) = url.strip_prefix("ssh://") {
+        return remote.split_once('/').is_some_and(|(host, path)| {
+            let host = host.strip_prefix("git@").unwrap_or(host);
+            !host.is_empty() && !host.contains(['@', '%']) && !path.is_empty()
+        });
+    }
+    url.strip_prefix("git@")
+        .and_then(|s| s.split_once(':'))
+        .is_some_and(|(host, path)| {
+            !host.is_empty() && !host.contains(['@', '/', '%']) && !path.is_empty()
+        })
+}
+
 pub fn preview(path: &Path, consent: &Consent) -> Result<Preview, CoreError> {
     let (project, branch) = checked(path, consent)?;
     let root = &project.root;
     let url = git(root, &["config", "--local", "--get", "remote.origin.url"])?;
     let url = url.trim();
-    if !(url.starts_with("https://") || url.starts_with("ssh://") || url.starts_with("git@"))
-        || url.chars().any(char::is_whitespace)
-    {
+    if !safe_remote(url) {
         return Err(refused());
     }
     let scratch = tempfile::tempdir()?;
@@ -218,6 +238,17 @@ mod tests {
         assert_eq!(current, branch);
         assert_eq!(after.revision, target.trim());
         assert!(validate_consent(&after, &consent).is_err());
+    }
+
+    #[test]
+    fn embedded_web_credentials_never_reach_the_fetch_command() {
+        assert!(safe_remote("git@example.invalid:group/project.git"));
+        assert!(safe_remote("https://example.invalid/group/project.git"));
+        assert!(safe_remote("ssh://git@example.invalid/group/project.git"));
+        assert!(!safe_remote("https://user:secret@example.invalid/repo"));
+        assert!(!safe_remote("https://example.invalid/repo?token=secret"));
+        assert!(!safe_remote("ssh://user:secret@example.invalid/repo"));
+        assert!(!safe_remote("file:///example"));
     }
 
     #[test]

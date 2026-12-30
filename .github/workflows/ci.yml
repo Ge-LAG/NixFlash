@@ -188,10 +188,19 @@ jobs:
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --reset-env \
             dbus-run-session -- xvfb-run -a -s '-screen 0 1366x850x24' \
             bash "$PWD/packaging/smoke.sh" "$(readlink -f result)" "$RUNNER_TEMP/nixflash.png"
+      - name: Provide compact previews of the isolated session to log-only reviewers
+        run: |
+          for screenshot in "$RUNNER_TEMP/nixflash.png" "$RUNNER_TEMP/nixflash-compact.png"; do
+            echo "::group::Synthetic $(basename "$screenshot") preview"
+            convert "$screenshot" -strip -resize '960x>' -quality 76 jpg:- | base64 --wrap 240
+            echo "::endgroup::"
+          done
       - name: Retain the empty synthetic session for visual review
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nixflash-x11
-          path: ${{ runner.temp }}/nixflash.png
+          path: |
+            ${{ runner.temp }}/nixflash.png
+            ${{ runner.temp }}/nixflash-compact.png
           if-no-files-found: error
           retention-days: 7

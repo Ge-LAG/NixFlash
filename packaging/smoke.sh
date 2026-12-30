@@ -15,6 +15,10 @@ export LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
 export PATH="$out/bin:/usr/bin:/bin"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 cd "$HOME"
+# Exercise the packaged dispatcher and its embedded helpers in the same
+# unprivileged, offline session, before the GUI creates any local history.
+printf '{}\n' | nixflash lifecycle images projects | grep -q '"projects"'
+printf '{}\n' | nixflash lifecycle activity list | grep -q '"operations"'
 entry="$out/share/applications/org.nixflash.desktop.desktop"
 desktop-file-validate "$entry"
 for size in 16 24 32 48 64 96 128 256 512; do
@@ -35,4 +39,8 @@ for attempt in {1..20}; do
 done
 (( colors > 128 ))
 cp --no-clobber "$HOME/frame.png" "$capture"
+# Capture a second layout without interacting with a real desktop.
+timeout 15 xdotool windowsize --sync "$window" 930 560
+sleep 1
+import -window "$window" "${capture%.png}-compact.png"
 xdotool windowclose "$window"
