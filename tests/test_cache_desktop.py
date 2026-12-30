@@ -64,13 +64,13 @@ class DesktopCacheTests(unittest.TestCase):
         image = self.home / "board.img"
         image.write_bytes(b"demo")
         manifest = dict(profile_id=key[0], source_revision=key[1], lock_sha256=key[2], size_bytes=4)
-        job = dict(path=str(repo), profile=key[0], revision=key[1], lock_sha256=key[2],
+        job = dict(id="1" * 32, path=str(repo), profile=key[0], revision=key[1], lock_sha256=key[2],
                    state="succeeded", status={"elapsed_secs": 60}, manifest=manifest,
                    location={"image_path": str(image)}, started=1234)
         cache.publish(jobs / ("1" * 32 + ".json"), cache.encode(job))
-        cache.publish(jobs / ("2" * 32 + ".json"), cache.encode(dict(job, started=4567, state="failed")))
+        cache.publish(jobs / ("2" * 32 + ".json"), cache.encode(dict(job, id="2" * 32, started=4567, state="failed")))
         cache.publish(jobs / ("3" * 32 + ".json"), b"broken")
-        cache.publish(jobs / ("4" * 32 + ".json"), cache.encode(dict(job, lock_sha256="b" * 64)))
+        cache.publish(jobs / ("4" * 32 + ".json"), cache.encode(dict(job, id="4" * 32, lock_sha256="b" * 64)))
         result = cache.job_results(repo)
         self.assertEqual(set(result), {key})
         self.assertEqual(result[key]["started"], 1234)
@@ -92,6 +92,30 @@ class DesktopCacheTests(unittest.TestCase):
             cache.Progress(self.catalog.directory, "../escape")
         with cache.operations_lock(), self.assertRaises(cache.Refused), cache.operations_lock():
             self.fail("build and cache cannot modify the same store concurrently")
+
+    def test_post_build_requires_the_worker_lease(self):
+        lock = cache.private(self.catalog.base.parent / "jobs-v1") / "active.lock"
+        with lock.open("xb") as handle:
+            lock.chmod(0o600)
+            cache.inherited_lease(handle.fileno())
+            with self.assertRaises(cache.Refused), cache.operations_lock():
+                self.fail("overlap")
+            with tempfile.TemporaryFile() as other, self.assertRaises(cache.Refused):
+                cache.inherited_lease(other.fileno())
+
+    def test_no_new_key_when_marker_and_key_are_missing_but_backups_exist(self):
+        cache.publish(self.catalog.archives / "sample.nfc", cache.MAGIC)
+        self.assertEqual(self.catalog.key_state(), "recover")
+        with self.assertRaises(cache.Refused), patch.object(cache, "run") as run:
+            self.catalog.keys(create=True)
+        run.assert_not_called()
+
+    def test_refuse_symlink_before_creating_a_child(self):
+        parent = self.home / "unsafe"
+        parent.symlink_to(self.catalog.directory)
+        with self.assertRaises(cache.Refused):
+            cache.private(parent / "unwanted")
+        self.assertFalse((self.catalog.directory / "unwanted").exists())
 
     def test_external_copy_is_encrypted_file_only_and_never_replaces(self):
         source = self.catalog.archives / "sample.nfc"

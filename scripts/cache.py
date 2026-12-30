@@ -44,7 +44,17 @@ def require(ok, reason="Métadonnées de cache non valides."):
 
 
 def private(folder):
-    folder.mkdir(exist_ok=True, parents=True, mode=0o700)
+    home = Path.home()
+    require(home.is_absolute() and home.resolve() == home and folder.is_relative_to(home)
+            and ".." not in folder.parts and folder != home,
+            "Emplacement privé du compte requis.")
+    parent = home
+    for part in folder.relative_to(home).parts:
+        parent /= part
+        parent.mkdir(exist_ok=True, mode=0o700)
+        st = parent.lstat()
+        require(stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o022,
+                "Dossier de gestion non sûr. Vérifier les liens et les droits.")
     st = folder.lstat()
     require(stat.S_ISDIR(st.st_mode) and folder.resolve() == folder
             and st.st_uid == os.getuid() and st.st_mode & 0o077 == 0,
@@ -261,10 +271,11 @@ def job_results(repo):
         if not re.fullmatch(r"[a-f0-9]{32}", file.stem):
             continue
         try:
-            if regular(file).stat().st_size > 512 * 1024:
+            st = regular(file).stat()
+            if st.st_uid != os.getuid() or st.st_mode & 0o077 or st.st_nlink != 1 or st.st_size > 512 * 1024:
                 continue
             job = json.loads(file.read_bytes())
-            if job["state"] != "succeeded" or job["path"] != str(repo):
+            if job["id"] != file.stem or job["state"] != "succeeded" or job["path"] != str(repo):
                 continue
             data = job["manifest"]
             key = (job["profile"], job["revision"], job["lock_sha256"])
@@ -338,6 +349,10 @@ class Progress:
         now = time.monotonic()
         if self.last and self.last[0] == phase and complete < total and now - self.last[1] < .35:
             return
+        if self.last is None:
+            publish(self.file, encode(dict(phase=phase, complete=complete, total=total)))
+            self.last = (phase, now)
+            return
         self.last = (phase, now)
         with tempfile.NamedTemporaryFile(dir=self.file.parent, delete=False) as f:
             try:
@@ -366,6 +381,20 @@ def operations_lock():
         except BlockingIOError:
             raise Refused("Une construction ou une opération de cache est en cours.") from None
         yield
+
+
+def inherited_lease(fd):
+    # The Rust worker passes a duplicate of its open lock descriptor on stdin.
+    # Require the correct inode and claim the same lock without a path-based bypass.
+    file = private(Path.home() / ".local/share/nixflash/jobs-v1") / "active.lock"
+    st = os.fstat(fd)
+    require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o077
+            and st.st_nlink == 1 and os.path.samestat(st, regular(file).stat()),
+            "Verrou de construction absent ou non valide.")
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise Refused("Verrou de construction indisponible.") from None
 
 
 def external_copy(source, folder, repo, progress):
@@ -449,11 +478,13 @@ def authorized_import(folder, signer, path):
 
 
 class Catalog:
-    def __init__(self, repo):
+    def __init__(self, repo, *, project_id=None):
         self.repo = repo
         home = Path.home()
         self.base = private(home / ".local/share/nixflash/cache-v1")
-        self.directory = private(self.base / digest(os.fsencode(repo)))
+        token = digest(os.fsencode(repo)) if project_id is None else project_id
+        require(re.fullmatch(HEX, token))
+        self.directory = private(self.base / token)
         self.roots = private(self.directory / "roots")
         self.archives = private(self.directory / "archives")
         self.key = home / ".config/nixflash/cache.agekey"
@@ -541,9 +572,15 @@ class Catalog:
             result["comparison"] = compare(rows, usage, *pair)
         return result
 
+    def has_backups(self):
+        return any(path for path in self.base.glob("*/archives/*.nfc")
+                   if path.is_file() and path.resolve() == path)
+
     def key_state(self):
         if not os.path.lexists(self.key):
-            return "missing" if os.path.lexists(self.base / "key-id") else "new"
+            if os.path.lexists(self.base / "key-id"):
+                return "missing"
+            return "recover" if self.has_backups() else "new"
         try:
             self.keys()
             return "ready" if (self.base / "key-id").exists() else "unbound"
@@ -591,7 +628,7 @@ class Catalog:
     def keys(self, create=False):
         marker = self.base / "key-id"
         if create and not self.key.exists():
-            require(not os.path.lexists(marker) and not os.path.lexists(self.key),
+            require(not os.path.lexists(marker) and not os.path.lexists(self.key) and not self.has_backups(),
                     "Clé absente. Restaurer la clé sauvegardée avant de continuer.")
             private(self.key.parent)
             identity = run("age-keygen")
@@ -616,64 +653,95 @@ class Catalog:
         require(sizes, "Système absent du store.")
         total = sum(sizes.values())
         capacity(self.archives, total * 2)
-        mac_key = self.keys(create=True)
-        recipient = run("age-keygen", "-y", self.key).decode().strip()
-        require(re.fullmatch("age1[a-z0-9]+", recipient), "Identité age incompatible.")
+        self.keys(create=True)
         name = f"{time.time_ns()}-{item['id']}.nfc"
         with tempfile.TemporaryDirectory(dir=self.archives) as tmp:
             directory = Path(tmp)
-            cache = directory / "cache"
-            cache.mkdir()
-            # The signed binary cache is authenticated inside the encrypted envelope.
-            # Only the one-use public key is retained. It is never configured globally.
-            secret = directory / "signing.key"
-            public = directory / "signing.pub"
-            key_name = "nixflash-" + secrets.token_hex(12)
-            run("nix-store", "--generate-binary-cache-key", key_name, secret, public)
-            signing_key = public.read_text().strip()
-            uri = cache.as_uri() + "?compression=zstd&secret-key=" + secret.as_uri()[7:]
-            self.progress("compress")
-            nix("copy", "--to", uri, item["path"],
-                timeout=86400, error="Export Nix interrompu. Contrôler l’espace disponible.")
-            secret.unlink()
-            files = sorted(f for f in cache.rglob("*") if not f.is_dir())
-            require(all("Sig: " + key_name + ":" in f.read_text() for f in cache.glob("*.narinfo")),
-                    "Le cache produit ne contient pas les signatures requises.")
-            require(len(list(cache.glob("*.narinfo"))) == len(sizes), "Export Nix incomplet.")
-            meta = dict(format=1, entry=item, sizes=sizes, files={}, signing_key=signing_key)
-            for index, file in enumerate(files):
-                self.progress("hash", index, len(files))
-                rel = str(file.relative_to(cache))
-                require(cache_name(rel) and regular(file), "Fichier de cache inattendu.")
-                meta["files"][rel] = [file.stat().st_size, hashfile(file)]
-            manifest = directory / "catalog.json"
-            manifest.write_bytes(encode(meta))
-            target = directory / "snapshot"
-            with target.open("x+b") as output:
-                output.write(MAGIC + bytes(32))
-                output.flush()
-                with stream(["age", "-r", recipient], stdout=output, stdin=sp.PIPE) as age:
-                    with tarfile.open(fileobj=age.stdin, mode="w|", format=tarfile.GNU_FORMAT) as tar:
-                        tar.add(manifest, "catalog.json", recursive=False)
-                        for index, file in enumerate(files):
-                            self.progress("encrypt", index, len(files))
-                            tar.add(file, str(file.relative_to(cache)), recursive=False)
-                    age.stdin.close()
-                output.seek(len(MAGIC) + 32)
-                self.progress("seal")
-                tag = authenticate(output, mac_key)
-                output.seek(len(MAGIC))
-                output.write(tag)
-                output.flush()
-                os.fsync(output.fileno())
-            # The compressed staging cache is no longer needed during verification.
-            shutil.rmtree(cache)
-            self.open_archive(target, directory / "check", "", False)
+            meta = self.signed_cache(directory, item, sizes)
+            target = self.seal_archive(directory, meta)
             final = self.archives / name
             os.link(target, final)
             return str(final)
 
-    def open_archive(self, file, work, confirm, materialize):
+    def signed_cache(self, directory, item, sizes):
+        """Create a self-contained Nix cache. Only public signature material survives."""
+        cache = directory / "cache"
+        cache.mkdir()
+        # The signed binary cache is authenticated inside the encrypted envelope.
+        # Only the one-use public key is retained. It is never configured globally.
+        secret = directory / "signing.key"
+        public = directory / "signing.pub"
+        key_name = "nixflash-" + secrets.token_hex(12)
+        run("nix-store", "--generate-binary-cache-key", key_name, secret, public)
+        signing_key = public.read_text().strip()
+        uri = cache.as_uri() + "?compression=zstd&secret-key=" + secret.as_uri()[7:]
+        self.progress("compress")
+        nix("copy", "--to", uri, item["path"],
+            timeout=86400, error="Export Nix interrompu. Contrôler l’espace disponible.")
+        secret.unlink()
+        files = sorted(f for f in cache.rglob("*") if not f.is_dir())
+        require(all("Sig: " + key_name + ":" in f.read_text() for f in cache.glob("*.narinfo")),
+                "Le cache produit ne contient pas les signatures requises.")
+        require(len(list(cache.glob("*.narinfo"))) == len(sizes), "Export Nix incomplet.")
+        meta = dict(format=1, entry=item, sizes=sizes, files={}, signing_key=signing_key)
+        for index, file in enumerate(files):
+            self.progress("hash", index, len(files))
+            rel = str(file.relative_to(cache))
+            require(cache_name(rel) and regular(file), "Fichier de cache inattendu.")
+            meta["files"][rel] = [file.stat().st_size, hashfile(file)]
+        return meta
+
+    def seal_archive(self, directory, meta, *, check_revision=True):
+        """Produce and read back a legacy v1 envelope around a measured signed closure."""
+        cache = directory / "cache"
+        files = [cache / name for name in sorted(meta["files"])]
+        require(all(cache_name(name) and regular(cache / name) for name in meta["files"]))
+        mac_key = self.keys()
+        recipient = run("age-keygen", "-y", self.key).decode().strip()
+        require(re.fullmatch("age1[a-z0-9]+", recipient), "Identité age incompatible.")
+        manifest = directory / "catalog.json"
+        manifest.write_bytes(encode(meta))
+        target = directory / "snapshot"
+        with target.open("x+b") as output:
+            output.write(MAGIC + bytes(32))
+            output.flush()
+            with stream(["age", "-r", recipient], stdout=output, stdin=sp.PIPE) as age:
+                with tarfile.open(fileobj=age.stdin, mode="w|", format=tarfile.GNU_FORMAT) as tar:
+                    tar.add(manifest, "catalog.json", recursive=False)
+                    for index, file in enumerate(files):
+                        self.progress("encrypt", index, len(files))
+                        tar.add(file, str(file.relative_to(cache)), recursive=False)
+                age.stdin.close()
+            output.seek(len(MAGIC) + 32)
+            self.progress("seal")
+            tag = authenticate(output, mac_key)
+            output.seek(len(MAGIC))
+            output.write(tag)
+            output.flush()
+            os.fsync(output.fileno())
+        # The compressed staging cache is no longer needed during verification.
+        shutil.rmtree(cache)
+        self.open_archive(target, directory / "check", "", False, check_revision=check_revision)
+        return target
+
+    def import_system(self, cache, item, sizes, signer, *, admin=False):
+        if not Path(item["path"]).exists():
+            capacity(Path("/nix/store"), sum(sizes.values()))
+            self.progress("import")
+            try:
+                nix("--extra-trusted-public-keys", signer, "copy", "--from", cache.as_uri(),
+                    item["path"], timeout=86400,
+                    error="Import refusé. Vérifier la confiance du démon Nix et l’espace libre (guide Caches).")
+            except SignatureRefused:
+                if not admin:
+                    raise
+                self.progress("authorize")
+                authorized_import(cache, signer, item["path"])
+        self.progress("measure")
+        require(measure(item["path"]) == sizes, "Fermeture restaurée différente de l’archive.")
+        self.pin(item)
+
+    def open_archive(self, file, work, confirm, materialize, *, check_revision=True):
         mac_key = self.keys()
         regular(file)
         capacity(work.parent, file.stat().st_size * (2 if materialize else 1))
@@ -699,8 +767,9 @@ class Catalog:
                 while age.stdout.read(BLOCK):
                     pass
         item = meta["entry"]
-        _, lock = revision(self.repo, item["revision"])
-        require(lock == item["lock_sha256"], "Révision de l’archive incompatible avec ce projet.")
+        if check_revision:
+            _, lock = revision(self.repo, item["revision"])
+            require(lock == item["lock_sha256"], "Révision de l’archive incompatible avec ce projet.")
         return item, meta["sizes"], fingerprint, meta["signing_key"]
 
     def recover(self, action, filename, confirm):
@@ -720,21 +789,7 @@ class Catalog:
                 cache.rename(destination)
                 return dict(summary, cache_uri=destination.as_uri(), path=item["path"], signing_key=signer)
             if action in ("restore", "restore_admin"):
-                if not Path(item["path"]).exists():
-                    capacity(Path("/nix/store"), sum(sizes.values()))
-                    self.progress("import")
-                    try:
-                        nix("--extra-trusted-public-keys", signer, "copy", "--from", cache.as_uri(),
-                            item["path"], timeout=86400,
-                            error="Import refusé. Vérifier la confiance du démon Nix et l’espace libre (guide Caches).")
-                    except SignatureRefused:
-                        if action != "restore_admin":
-                            raise
-                        self.progress("authorize")
-                        authorized_import(cache, signer, item["path"])
-                self.progress("measure")
-                require(measure(item["path"]) == sizes, "Fermeture restaurée différente de l’archive.")
-                self.pin(item)
+                self.import_system(cache, item, sizes, signer, admin=action == "restore_admin")
                 summary["info"] = "Système restauré, mesuré et protégé."
             return summary
 
@@ -828,13 +883,7 @@ def execute(args):
     # The post-build worker already owns the build lease in its parent.
     post_build = args.action == "archive_build" and args.desktop
     if post_build:
-        # Rust passes a duplicate of the lease as stdin, including across exec.
-        # Neither a public flag nor a fabricated job identifier grants a bypass.
-        lease = Path.home() / ".local/share/nixflash/jobs-v1/active.lock"
-        st = os.fstat(0)
-        require(os.path.samestat(st, lease.lstat()) and stat.S_ISREG(st.st_mode)
-                and st.st_uid == os.getuid() and st.st_nlink == 1 and not st.st_mode & 0o077)
-        fcntl.flock(0, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        inherited_lease(0)
     exclusive = args.action not in ("list", "inspect_manifest", "compare", "verify", "check_key") and not post_build
     with contextlib.ExitStack() as stack:
         if exclusive:
