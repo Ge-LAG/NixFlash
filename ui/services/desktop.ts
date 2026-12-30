@@ -35,7 +35,14 @@ export interface Job {
 }
 
 type BoundImage = { file: string; expected: ImageManifest };
+export type LifecycleRequest = {
+  area: 'vault' | 'images' | 'storage';
+  action: string;
+  [key: string]: unknown;
+};
+
 type Commands = {
+  lifecycle: [LifecycleRequest, Record<string, unknown>];
   locale: [Record<string, never>, string | null];
   source: [{ path: string }, { path: string; branch: string | null; project: ProjectSnapshot }];
   picker: [{ kind: 'folder' | 'file'; title: string }, string | null];

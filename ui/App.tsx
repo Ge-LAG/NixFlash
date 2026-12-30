@@ -3,6 +3,9 @@ import { remember, usePreferences, type Recent } from './preferences';
 import { Help, local, PreferencesPanel, Prerequisites, Recents, ForecastPanel } from './Workbench';
 import { CloseGuard, Follow, ImagePanel, OperationsPanel, useOperations } from './Operations';
 import type { BuildRequest, Forecast, Job, Update, Verified } from './services/desktop';
+import { ImageCatalog } from './Images';
+import { Backups } from './Vault';
+import { BackupGuide } from './Lifecycle';
 import CacheManager from './CacheManager';
 import BuildDashboard from './BuildDashboard';
 import type { DiagnosticReport, ImageManifest, Profile, ProjectSnapshot } from './contracts';
@@ -11,7 +14,7 @@ import defaultService from './services';
 import type { CopyReport, ExportLocation, InstallReport, Inventory, NixFlashService, OfflineBundle, WritePlan } from './services/types';
 import { stepLabels, translate, type MessageKey } from './i18n';
 
-type View = 'home' | 'operations' | 'images' | 'settings' | 'help';
+type View = 'home' | 'operations' | 'images' | 'backups' | 'settings' | 'help';
 
 interface AppProps { service?: NixFlashService }
 
@@ -404,7 +407,7 @@ export default function App({ service: initialService = defaultService }: AppPro
   };
   const menu: [View, string][] = [
     ['home', l('Projet', 'Project')], ['operations', l('Historique', 'History')],
-    ['images', 'Images'], ['settings', l('Paramètres', 'Settings')], ['help', l('Aide', 'Help')],
+    ['images', 'Images'], ['backups', l('Sauvegardes', 'Backups')], ['settings', l('Paramètres', 'Settings')], ['help', l('Aide', 'Help')],
   ];
 
   const next = () => {
@@ -463,6 +466,9 @@ export default function App({ service: initialService = defaultService }: AppPro
             show={job => run(async () => {
               if (job.location && job.manifest) await showImage(job.location.manifest_path, job.manifest);
             })} reopen={reopen} />}
+          {command && view === 'images' && image && <button className="text-button" onClick={() => {
+            setImage(null); setSaved(''); setImagerRequested(false);
+          }}>← {l('Retour au catalogue', 'Back to catalog')}</button>}
           {command && view === 'images' && <ImagePanel language={language} image={image}
             key={image?.location.manifest_path} choose={openExport}
             recorded={!!image && operations.jobs.some(job => job.manifest && job.location
@@ -472,8 +478,14 @@ export default function App({ service: initialService = defaultService }: AppPro
             verify={() => imageAction('verify')} imager={trusted => imageAction('imager', trusted)}
             launched={imagerRequested} folder={() => imageAction('open')} report={() => imageAction('report')}
             saved={saved} cache={canManage ? () => setCacheOpen(true) : undefined} />}
+          {command && view === 'images' && <div hidden={!!image}>
+            <ImageCatalog command={command} language={language} busy={busy} run={run}
+              source={ref?.path} open={file => run(() => showImage(file))} />
+          </div>}
+          {command && view === 'backups' && <Backups command={command} language={language} busy={busy} run={run}
+            service={service} source={ref} />}
           {command && view === 'settings' && <PreferencesPanel prefs={prefs} />}
-          {command && view === 'help' && <Help language={language} />}
+          {command && view === 'help' && <><Help language={language} /><BackupGuide language={language} /></>}
           {view === 'home' && <>
           {step === 0 && <Section title={t('projectTitle')} help={demo ? t('demoHelp') : t('projectHelp')}>
             {initialService.mode === 'tauri' && <button className="text-button" onClick={() => { resetSource(); setPreview(!preview); setRelocating(undefined); }}>{demo ? t('returnLocal') : t('tryDemo')}</button>}

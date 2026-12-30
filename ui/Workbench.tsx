@@ -160,6 +160,8 @@ export function Help({ language }: { language: Language }) {
       'A link keeps the system components safe from Nix garbage collection. Removing it may not free space.')],
     ['Archive', l('Une sauvegarde compressée et chiffrée des composants. Conservez une copie sécurisée de la clé privée séparément.',
       'A compressed and encrypted component backup. Keep a secure copy of the private key separately.')],
+    [l('Conservation', 'Retention'), l('Les règles de conservation proposent des versions à examiner. Chaque retrait exige une simulation et une confirmation explicites.',
+      'Retention rules suggest versions to review. Every removal requires an explicit preview and confirmation.')],
   ];
   return <section className="section">
     <h2>{l('Aide hors ligne', 'Offline help')}</h2>
