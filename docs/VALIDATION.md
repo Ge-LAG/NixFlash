@@ -61,3 +61,44 @@ The reference profile targets a 16 GB Pi 5, a dedicated microSD card, a 3.5-inch
 | Evidence | Reference to redacted, reproducible evidence |
 
 Do not attach secret files or personal screenshots. Lack of available hardware is recorded as an unverified test.
+
+## Desktop and backup acceptance matrix
+
+Run the [ordinary checks](../CONTRIBUTING.md) in a disposable checkout. Workflow jobs use synthetic fixtures and ephemeral homes. Never point a destructive test at an existing store, clone, key, backup, root or device. The two integration scripts for real cache operations are restricted to disposable CI stores. Their explicit environment flags are safety guards. Do not reproduce them on a workstation.
+
+| Desktop scenarios | Automated evidence | Separate observation required |
+| --- | --- | --- |
+| 1–3, 29 | Flake build, install check, desktop file validation and offline X11 window smoke | KDE menu, desktop shortcut, Wayland and single task icon |
+| 4–8 | Workbench fixtures, real Git revision change, dry-run parser, localized preferences | Native picker and remote builder |
+| 9–13 | React worker requests, Rust lock tests, multiple real CLI processes and interrupted workers | Reconnect a live Tauri worker in Plasma |
+| 14–16 | Notification and power logic, synthetic worker and real minimal Nix builds | Actual session bus delivery, eco service and power recovery |
+| 17–23 | Pairwise comparison, cache protection, signed archive and recovery tests on both store configurations | Polkit session and real-scale closure |
+| 24–28 | Image pairs, altered digest, insufficient space, language flows and Imager catalogue tests | Physical verification, real scale factor and both keyboard layouts |
+| 30 | Existing workspace and CLI tests, packaged dispatcher and synthetic demo | Legacy configurations outside the fixture set |
+
+| Lifecycle scenarios | Test surface |
+| --- | --- |
+| 1–6 | `cache_roundtrip.py` and `vault_roundtrip.py`, three four-path closures, independent replica, middle removal and surviving versions |
+| 7–9 | Missing pack, changed bytes and wrong recovery key. Refuse publication or restoration on inconsistency |
+| 10–12 | Interrupted tag publication, interrupted registration after Nix import, receipt loss and interrupted pruning. Recheck state before retry |
+| 13–16 | Replica conflict, new home, separate key, verified reindex, standalone export and reimport |
+| 17–19 | `test_images.py` with regular files, no recursive removal, synthetic roots and preservation of foreign links |
+| 20–23 | Capacity and network failure injection, offline fixtures, global and project rules, pinned history |
+| 24–25 | Credential and path checks, synthetic fresh home, empty fixture closure in an isolated single-user Nix store. Multi-user signature behavior is checked separately |
+
+The synthetic measurement below is from the initial integrated three-version CI exercise at `34f7026`. The three top-level paths differ and three dependencies are common to every version. This is separate from the ABCD, ABCE, ABEF unit fixture.
+
+| Measure | Observed |
+| --- | --- |
+| Path occurrences across all versions | 12 |
+| Distinct paths and NAR contents | 6 each |
+| Shared paths | 3 |
+| Cumulative NAR bytes | 4,032 |
+| Distinct NAR bytes | 2,304 |
+| Repeated NAR bytes avoided | 1,728 (42.86%) |
+
+The tiny synthetic repository can exceed the size of the NARs because metadata and encrypted packs have overhead. The percentage is a logical measurement. No physical saving or production performance is inferred. See [the formulas](VAULT.md) and [cleanup semantics](STORAGE.md).
+
+### Independent recovery drill
+
+Use only a throwaway host. Install the package without its source checkout on the runtime path, launch without a network, then select an independently retrieved repository. Restore the separately held test key after checking the ID. Reindex, verify each desired snapshot, restore one version without a clone, check the installed closure and new protection, and compare the stored image digest independently. Repeat with a missing object and an incorrect key. Confirm the original backup remains intact. Separately test a relocated clone with the same revision and lock. Record the platform, exact commit, test fixtures, unavailable evidence and any authorization prompts.

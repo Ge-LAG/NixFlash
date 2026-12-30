@@ -6,7 +6,7 @@
 
 [Vision](Vision.md) · [Detailed work list](docs/TRAVAUX.md) · [Test scenarios](docs/VALIDATION.md)
 
-Version numbers designate objectives. No milestone has been delivered and no release date is committed. Advancement criteria apply separately to each architecture and each tested profile.
+Version numbers designate objectives. The [desktop and lifecycle review](docs/AUDIT.md) records current code and tests separately from milestone sign-off. The [desktop package](docs/INSTALL.md) is available for qualification. No release date is committed. Advancement criteria apply separately to each architecture and each tested profile.
 
 | Milestone | What can be demonstrated at the end | Advancement condition |
 | --- | --- | --- |
@@ -55,3 +55,14 @@ The mockup and the trust study unblock the first selector. The inventory and bui
 ## What constitutes a delivery
 
 The evaluated revision must be the one that passed the checks. A change in behavior requires an independent review and test. Any test regression must be explained. Criteria for a milestone that have not been observed remain marked as unknown. Publishing a release online is a separate operation.
+
+## Desktop and lifecycle review · December 2026
+
+The current branch connects a native Linux launcher to the shared build journal, cache catalogue, signed archives, image history and encrypted snapshot repositories. [Desktop coverage](docs/DESKTOP.md), [storage procedures](docs/STORAGE.md) and [acceptance tests](docs/VALIDATION.md) describe what can be exercised today.
+
+1. Qualify the package on Plasma Wayland and X11, including the task manager, language, accessible dialogs, notifications and one-time privilege prompts.
+2. Run an end-to-end isolated recovery drill with a representative ARM closure and an independently recovered external directory. Measure staging overhead and resource use at scale. Keep the synthetic results separate from target evidence.
+3. Qualify the real SD workflow independently. A verified handoff to an external writer cannot close a hardware validation task.
+4. Retain the PC installer and built-in physical writer gates. A provider adapter with independent remote read-back, recovery of every external flake input and cross-host packaging remain future work.
+
+The original task IDs and milestone gates remain in [the generated index](docs/TRAVAUX.md). The public review records progress without modifying that index.
