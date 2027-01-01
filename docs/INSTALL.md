@@ -2,6 +2,20 @@
 
 This is a test package for a normal Linux desktop account. The primary target is x86-64 NixOS with KDE Plasma. An ARM64 host output is also defined. A package for a given host does not provide emulation or a remote builder for another architecture. Physical media, Pi boot, ARM64 host operation, Plasma grouping and Wayland remain separate qualification items.
 
+## Try the desktop before installation
+
+Build the reviewed revision with a separate output link. Choose an unused link name and leave existing builds alone.
+
+```bash
+trial=$(mktemp -d)
+nix build --no-update-lock-file --out-link "$trial/app" .#nixflash
+"$trial/app/bin/nixflash-trial" --plasma-icon
+```
+
+The trial launcher creates a private home under the account's cache directory in `nixflash-trials`. It keeps the current display and desktop session. This separates preferences and history. It does not sandbox file, hardware or network access. Select **Project → Try sample data** and use only virtual devices.
+
+The optional `--plasma-icon` flag exposes a temporary hidden desktop entry to the running desktop so it can resolve the icon before installation. It never replaces a user entry and removes its own link on normal exit. Close the trial before installing or pinning. An abrupt termination can leave the link behind. Inspect its target before any manual cleanup. The trial directory remains available for diagnostics. Omit the flag for a trial without registration.
+
 ## Install once
 
 Use a trusted checkout of the NixFlash revision you reviewed, separate from the configuration you plan to build. Run this once in the NixFlash checkout. The first installation may download dependencies and compile the application. Leave an existing image build and its files alone. On a busy machine, wait for the other build to finish before installing.
@@ -32,7 +46,7 @@ Review your configuration diff, then apply it using the normal NixOS deployment 
 
 1. Search for **NixFlash** in the application launcher. After adding a package to a new profile, you may need to sign out and in to refresh the session's search paths.
 2. Right-click that menu entry to add it to the desktop or pin it to the task manager. If prompted to trust a shortcut, check that it launches `nixflash`. Use the same entry for both actions.
-3. You can also launch the installed `bin/nixflash-desktop` executable, or run `nixflash`. The GTK application ID and icon are `org.nixflash.desktop`. Linux adds a second `.desktop` as the file extension. The X11 startup class is `NixFlash`. The launcher leaves the session's choice of Wayland or X11 intact.
+3. You can also launch the installed `bin/nixflash-desktop` executable, or run `nixflash`. The GTK application ID and icon are `org.nixflash.desktop`. Linux adds a second `.desktop` as the file extension. GTK uses the same program name for Wayland. The X11 startup class is `Org.nixflash.desktop`. The launcher leaves the session's choice of Wayland or X11 intact.
 4. Opening the window uses the embedded interface. It does not need the checkout, npm, Cargo, a development server or a network connection. Updating a clone, planning an image and building can still need network access.
 
 Minimize to leave the window running. When closing during a build, follow the choices shown by the application. A new window can only follow operations recorded by the shared worker. A CLI build started with an older release must finish independently. Closing an external Imager window provides no evidence of a write or of verification.
@@ -72,7 +86,7 @@ Record the source revision, host architecture, store path and output hash with t
 
 A maintainer can request the package check on a feature branch with `[test-package]` in the push's head commit message. Pull requests and the integrated branch already run it.
 
-The package install check runs the synthetic, virtual-only demo without the checkout on the runtime path. The CI package job builds on an ephemeral x86-64 runner and attempts a non-root X11 launch from the installed desktop entry in an isolated network namespace. The full and compact empty-session screenshots are retained for seven days as workflow artifacts. Small previews of the disposable session are also available in the CI log. The smoke check checks the required capabilities with `nixflash doctor` and runs the installed image and activity commands with no checkout or network. A mapped, non-blank window does not establish keyboard usability or correct KDE pinning. Test the following separately in each supported Plasma session.
+The package install check runs the synthetic, virtual-only demo without the checkout on the runtime path. The CI package job builds on an ephemeral x86-64 runner and attempts a non-root X11 launch from the installed desktop entry in an isolated network namespace. A headless Wayland test checks the actual app ID, temporary desktop file, icon path and normal cleanup. Verify grouping visually on Plasma. The full and compact empty-session screenshots are retained for seven days as workflow artifacts. Small previews of the disposable session are also available in the CI log. The smoke check checks the required capabilities with `nixflash doctor` and runs the installed image and activity commands with no checkout or network. A mapped, non-blank window does not establish keyboard usability or correct KDE pinning. Test the following separately in each supported Plasma session.
 
 | Check | Expected observation |
 | --- | --- |

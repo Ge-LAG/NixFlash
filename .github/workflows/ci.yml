@@ -107,6 +107,8 @@ jobs:
           bash -n scripts/desktop.sh
           bash -n packaging/launcher.sh
           bash -n packaging/smoke.sh
+          bash -n packaging/trial.sh
+          bash -n packaging/wayland-smoke.sh
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
           else
@@ -211,12 +213,17 @@ jobs:
       - name: Launch from the installed desktop entry without network access
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends dbus-daemon desktop-file-utils fonts-dejavu-core imagemagick libglib2.0-bin python3-xlib x11-utils xauth xdotool xvfb
+          sudo apt-get install -y --no-install-recommends dbus-daemon desktop-file-utils fonts-dejavu-core imagemagick libglib2.0-bin python3-xlib x11-utils xauth xdotool xvfb weston
           # Root creates only the disposable empty network namespace.
           # Drop credentials before starting D-Bus, Xvfb or any application.
           sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --reset-env \
             dbus-run-session -- xvfb-run -a -s '-screen 0 1366x850x24' \
             bash "$PWD/packaging/smoke.sh" "$(readlink -f result)" "$RUNNER_TEMP/nixflash.png"
+      - name: Check GTK Wayland identity and trial icon on a headless compositor
+        timeout-minutes: 2
+        run: |
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --reset-env \
+            dbus-run-session -- bash "$PWD/packaging/wayland-smoke.sh" "$(readlink -f result)"
       - name: Provide compact previews of the isolated session to log-only reviewers
         run: |
           for screenshot in "$RUNNER_TEMP/nixflash.png" "$RUNNER_TEMP/nixflash-compact.png"; do

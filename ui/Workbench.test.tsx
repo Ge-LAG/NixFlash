@@ -96,6 +96,27 @@ const prepare = async () => {
 };
 
 describe('Local desktop workflow', () => {
+  it('switches to sample data without inspecting a real source or carrying over approval', async () => {
+    const { mount, calls } = runtime();
+    mount();
+    await inspect();
+    const demo = button('Essayer avec des données fictives');
+    expect(demo).toBeVisible();
+    expect(demo).not.toHaveClass('text-button');
+    fireEvent.click(demo);
+    expect(path()).toHaveValue('/demo/nixflash');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    click('Inspecter le projet');
+    expect(await screen.findByRole('checkbox')).not.toBeChecked();
+    expect(calls.filter(c => c.action === 'source')).toHaveLength(1);
+    expect(calls.some(c => c.action === 'start' || c.action === 'plan')).toBe(false);
+    click('Revenir au clone local');
+    expect(path()).toHaveValue(root);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    click('English');
+    expect(button('Try sample data')).toBeVisible();
+  });
+
   it('imports only on demand and inspects the resulting root without reusing approval or saving URLs', async () => {
     const { mount, calls } = runtime();
     mount();

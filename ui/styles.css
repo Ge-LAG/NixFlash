@@ -41,6 +41,10 @@ input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; accent-
 .primary { color: #07150f; background: var(--accent); box-shadow: 0 8px 24px #54e0c71c; }
 .primary:hover:not(:disabled) { background: #7cebd7; transform: translateY(-1px); }
 .secondary { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+.demo-switch { display: flex; align-items: center; justify-content: center; gap: .6rem; color: var(--accent); border-color: currentColor; margin: 0 0 1rem; max-width: 100%; line-height: 1.4; font-size: 1rem; }
+.demo-switch svg { flex: none; }
+.demo-switch:hover:not(:disabled) { background: var(--panel); box-shadow: inset 0 0 0 1px currentColor; }
+@media (max-width: 520px) { .demo-switch { width: 100%; } }
 .danger { color: #2a0b0b; background: var(--danger); }
 .success-panel, .manifest, .confirmation-panel { margin: 22px 0; padding: 22px; border: 1px solid #2c6658; border-radius: 16px; background: #102a29; }
 .manifest { border-color: var(--line); background: var(--panel); }

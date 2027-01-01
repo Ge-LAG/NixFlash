@@ -6,6 +6,8 @@
 
 Open NixFlash from your application menu. Run it as your usual account. You can try the sample without a project, card or network. Its files cannot boot. The interface follows the system language when supported. Choose French or English explicitly in settings to override it. The theme and recent projects belong to this desktop account.
 
+Under **Project**, choose **Try sample data** above **Local folder** and **From GitHub**. Check the synthetic demo badge, inspect the sample and approve the simulation. The profiles are examples. Go back to the first step and choose **Return to local clone** to leave the demo. Review your own revision again before building.
+
 For your own system, [connect a GitHub branch or a local clone](PROFILES.md) with at least one declared NixFlash profile. A profile identifies an output, architecture and purpose. A lock records pinned dependencies. A revision identifies a Git commit. A closure contains a Nix store path and all the paths it references.
 
 ## Build and keep a version

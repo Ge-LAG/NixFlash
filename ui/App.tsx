@@ -504,7 +504,15 @@ export default function App({ service: initialService = defaultService }: AppPro
           {command && view === 'help' && <><Help language={language} /><BackupGuide language={language} /></>}
           {view === 'home' && <>
           {step === 0 && <Section title={t('projectTitle')} help={demo ? t('demoHelp') : t('projectHelp')}>
-            {initialService.mode === 'tauri' && <button className="text-button" onClick={() => { resetSource(); setPreview(!preview); setRelocating(undefined); }}>{demo ? t('returnLocal') : t('tryDemo')}</button>}
+            {initialService.mode === 'tauri' && <button type="button" className="secondary demo-switch"
+              onClick={() => { resetSource(); setPreview(!preview); setRelocating(undefined); }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {demo ? <path d="M20 12H4m7-7-7 7 7 7" /> : <><circle cx="12" cy="12" r="9" />
+                  <path fill="currentColor" stroke="none" d="M10 7.5 17 12l-7 4.5z" /></>}
+              </svg>
+              {demo ? t('returnLocal') : t('tryDemo')}
+            </button>}
             {command && <div className="intention-switch" role="group" aria-label={l('Source du projet', 'Project source')}>
               <button className={!githubMode ? 'active' : ''} aria-pressed={!githubMode}
                 onClick={() => { if (githubMode) resetSource(); }}>{l('Dossier local', 'Local folder')}</button>

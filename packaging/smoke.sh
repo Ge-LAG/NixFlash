@@ -40,7 +40,7 @@ done
 # Use the actual entry, no interactive shell or inherited stdin for the GUI.
 gio launch "$entry" </dev/null 2>"$HOME/desktop.log"
 window=$(timeout 45 xdotool search --sync --onlyvisible --name '^NixFlash$' | head -n 1)
-xprop -id "$window" WM_CLASS | grep -F '"NixFlash"'
+xprop -id "$window" WM_CLASS | grep -F '"org.nixflash.desktop", "Org.nixflash.desktop"'
 # The first mapped frame can precede WebKit's first paint.
 for attempt in {1..20}; do
     import -window "$window" "$HOME/frame.png"

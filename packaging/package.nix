@@ -74,7 +74,18 @@ pkgs.rustPlatform.buildRustPackage {
       --replace-fail '@out@' "$out"
     chmod 755 "$out/bin/nixflash"
 
-    install -Dm644 packaging/${appId}.desktop "$out/share/applications/${appId}.desktop"
+    substitute packaging/trial.sh "$out/bin/nixflash-trial" \
+      --replace-fail '@shell@' '${pkgs.runtimeShell}' \
+      --replace-fail '@coreutils@' '${pkgs.coreutils}/bin' \
+      --replace-fail '@appId@' '${appId}' \
+      --replace-fail '@out@' "$out"
+    chmod 755 "$out/bin/nixflash-trial"
+
+    entry="$out/share/applications/${appId}.desktop"
+    install -Dm644 packaging/${appId}.desktop "$entry"
+    # Both Exec and TryExec must work even when Plasma has an older PATH.
+    substituteInPlace "$entry" --replace-fail 'Exec=nixflash' "Exec=$out/bin/nixflash"
+    desktop-file-validate "$entry"
     icons="$out/share/icons/hicolor"
     install -Dm644 public/nixflash.svg "$icons/scalable/apps/${appId}.svg"
     for size in 16 24 32 48 64 96 128 256 512; do
@@ -84,15 +95,15 @@ pkgs.rustPlatform.buildRustPackage {
     done
   '';
 
-  # Keep GTK variables out of the CLI. The desktop ID matches GTK on Wayland
-  # and the argv[0] used by GTK on X11 matches StartupWMClass.
+  # GTK 3 derives the Wayland app ID from argv[0]. X11 capitalizes the
+  # first letter for WM_CLASS. Keep the Tauri data identifier unchanged.
   dontWrapGApps = true;
   postFixup = ''
     # The binary wrapper in wrapGAppsHook3 does not support --run.
     wrapProgramShell "$out/bin/nixflash-cli" --prefix PATH : '${tools}' --run 'umask 077'
     wrapProgramShell "$out/bin/nixflash-desktop" "''${gappsWrapperArgs[@]}" \
-      --argv0 NixFlash --prefix PATH : '${tools}' --run 'umask 077' \
-      --prefix XDG_DATA_DIRS : '${pkgs.shared-mime-info}/share:${pkgs.hicolor-icon-theme}/share'
+      --argv0 '${appId}' --prefix PATH : '${tools}' --run 'umask 077' \
+      --prefix XDG_DATA_DIRS : "$out/share:${pkgs.shared-mime-info}/share:${pkgs.hicolor-icon-theme}/share"
   '';
 
   doInstallCheck = true;
